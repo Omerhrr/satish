@@ -31,6 +31,10 @@ Any website, app or bot can take payment with Satish:
 
 Bitcoin payments go straight to the developer's own wallet. Lightning payments are received by Satish and passed on to the developer's Lightning wallet within seconds. A working demo shop, **Kaduna Kicks**, shows the whole flow in a normal browser tab. Details: [docs/developers.md](docs/developers.md).
 
+## Connect to Claude
+
+Satish has an MCP connector, so Claude can check prices, ask people to pay you and pay for things you ask, within limits you set. Your main wallet's keys stay on your phone: Claude can only ask, and you approve on your phone. Small Lightning payments can go from a separate agent wallet you fund. Guide: [docs/claude.md](docs/claude.md).
+
 ## How it fits together
 
 ```

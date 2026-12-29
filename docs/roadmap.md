@@ -17,6 +17,10 @@
 - Lightning and Bitcoin payments, with Lightning forwarded to the developer's wallet
 - Kaduna Kicks demo shop
 
+**Connect to Claude**
+- MCP connector for Claude and other assistants: prices, payment requests, payments with limits, phone approvals
+- Agent wallet for small Lightning payments; OAuth sign-in for claude.ai
+
 ## Removed
 
 Satish AI (the research assistant paid in TK credits) was removed after the hackathon to keep Satish focused on the wallet and payments. Its code is in the git history.

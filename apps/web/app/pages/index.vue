@@ -137,6 +137,14 @@
 
     <!-- ============ wallet ============ -->
     <template v-else>
+      <!-- An AI assistant asked to pay: shown while the send screen is filled in for review -->
+      <section v-if="agentAsk" class="card agent-ask">
+        <b>🤖 {{ agentAsk.key_name }} asks you to pay {{ agentAsk.amount_sats.toLocaleString() }} sats</b>
+        <span class="small">to <span class="mono">{{ agentAsk.to }}</span><template v-if="agentAsk.note"> · “{{ agentAsk.note }}”</template></span>
+        <span class="small dim">Only pay if you asked for this. Check the details below, then send as usual.</span>
+        <button class="btn small ghost" @click="declineAgentAsk">Decline</button>
+      </section>
+
       <!-- home: the five wallet sections (sub-tabs) -->
       <template v-if="view === 'home'">
         <!-- ===== Home ===== -->
@@ -150,7 +158,7 @@
           </button>
         </div>
 
-        <LightningWallet v-if="tab === 'ln' && ln.available" ref="lnRef" compact :hide="w.state.hideBalance" :username="w.state.handle?.username ?? null" @pay-onchain="payOnchainTo" @pay-user-onchain="payUserOnchain" />
+        <LightningWallet v-if="tab === 'ln' && ln.available" ref="lnRef" compact :hide="w.state.hideBalance" :username="w.state.handle?.username ?? null" @pay-onchain="payOnchainTo" @pay-user-onchain="payUserOnchain" @sent="(r: string) => agentAsk && agentAskDone(r)" />
 
         <template v-if="tab === 'btc' || !ln.available">
         <section class="card hero">
@@ -508,6 +516,7 @@
 
         <h3 class="group">Account</h3>
         <section class="card list">
+          <NuxtLink class="item" to="/agents"><div><b>Connect to Claude</b><span>Let Claude or another AI assistant check prices, request and make payments for you, within limits you set.</span></div><em>›</em></NuxtLink>
           <NuxtLink class="item" to="/developers"><div><b>Developers</b><span>Accept bitcoin on your website or app: API keys, payment links, webhooks.</span></div><em>›</em></NuxtLink>
           <NuxtLink class="item" to="/settings"><div><b>Sign-ins and your data</b><span>Devices signed in, download or delete your Satish data.</span></div><em>›</em></NuxtLink>
           <button class="item danger" @click="go('remove')"><div><b>Remove wallet from this phone</b><span>Your bitcoin stays safe. You'll need your 12 words to get it back.</span></div></button>
@@ -1594,6 +1603,74 @@ onMounted(() => {
     { immediate: true },
   );
 });
+// AI assistant approvals (Connect to Claude): start_param ap_<id> or ?ap=<id>.
+// Fill in the send screen exactly like any payment; report back once sent.
+const agentAsk = ref<Awaited<ReturnType<ReturnType<typeof useXpApi>["agentApproval"]>> | null>(null);
+async function openAgentApproval(id: string) {
+  try {
+    const a = await useXpApi().agentApproval(id);
+    if (a.status !== "awaiting_approval") {
+      notice.value = a.status === "expired" ? "That payment request from your assistant has expired." : `Already handled (${a.status.replace("_", " ")}).`;
+      return;
+    }
+    agentAsk.value = a;
+    if (a.kind === "lightning" && ln.available) {
+      setTab("ln");
+      await nextTick();
+      lnRef.value?.startSend(a.destination);
+      return;
+    }
+    setTab("btc");
+    await openSend();
+    sendTo.value = a.destination;
+    sendAmount.value = String(a.amount_sats);
+    sendNote.value = a.note || "Asked by " + a.key_name;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Couldn't open that payment.";
+  }
+}
+async function agentAskDone(ref: string) {
+  const a = agentAsk.value;
+  if (!a) return;
+  agentAsk.value = null;
+  try {
+    await useXpApi().agentApprovalDone(a.id, ref);
+  } catch {
+    /* the payment went through; only the record on the server is missing */
+  }
+}
+async function declineAgentAsk() {
+  const a = agentAsk.value;
+  if (!a) return;
+  agentAsk.value = null;
+  try {
+    await useXpApi().agentApprovalDecline(a.id);
+    notice.value = "Declined. Nothing was paid.";
+  } catch {
+    /* ignore */
+  }
+  go("home");
+}
+onMounted(() => {
+  const sp = String((window as any).Telegram?.WebApp?.initDataUnsafe?.start_param || "");
+  const id = sp.startsWith("ap_") ? sp.slice(3) : String(route.query.ap || "");
+  if (!id) return;
+  const stop = watch(
+    () => !!w.state.stored && !locked.value,
+    (ready) => {
+      if (!ready) return;
+      void openAgentApproval(id);
+      queueMicrotask(() => stop());
+    },
+    { immediate: true },
+  );
+});
+onMounted(() =>
+  watch(sentTxid, (txid) => {
+    if (txid && agentAsk.value) void agentAskDone(txid);
+  }),
+);
+
 onMounted(() =>
   watch(sentTxid, async (txid) => {
     if (txid && groupPayId.value) {
@@ -2524,4 +2601,8 @@ onBeforeUnmount(() => {
 .warnbox p { margin: 4px 0; color: var(--orange); }
 .linkish { background: none; border: 0; color: var(--text-dim); text-decoration: underline; cursor: pointer; padding: 6px 0 0; font: inherit; font-size: 13px; }
 @media (max-width: 380px) { .words { grid-template-columns: repeat(2, 1fr); } }
+
+.agent-ask .mono { font-family: ui-monospace, monospace; word-break: break-all; }
+.agent-ask { display: flex; flex-direction: column; gap: 4px; border-color: var(--orange); }
+.agent-ask .btn { align-self: flex-start; margin-top: 4px; }
 </style>

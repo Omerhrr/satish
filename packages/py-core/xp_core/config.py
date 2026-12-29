@@ -88,6 +88,21 @@ class Settings(BaseSettings):
     breez_api_key: str | None = None
     tk_lightning_storage_dir: str = "/data/tk-lightning"
 
+    # --- Agent access (Claude and other assistants over MCP) ---
+    # Fernet key that encrypts agent wallet phrases at rest. Without it the
+    # agent wallet is off; keys, reads and phone approvals still work.
+    # Make one: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    agent_wallet_key: str | None = None
+    agent_wallet_storage_dir: str = "/data/agent-wallets"
+    # Server-wide ceilings; each key's own limits must be at or below these.
+    agent_max_per_payment_sats: int = 50_000
+    agent_max_per_day_sats: int = 200_000
+    agent_max_wallet_sats: int = 500_000  # top-ups refused above this balance
+    agent_approval_ttl_minutes: int = 60
+    # Where the OAuth sign-in may send people back to (Claude's own callbacks),
+    # so a look-alike app can't use the Satish page to collect keys.
+    agent_oauth_redirect_hosts: str = "claude.ai,claude.com,localhost,127.0.0.1"
+
     @property
     def tk_ln_mnemonic(self) -> str | None:
         return self.tk_wallet_mnemonic or self.tk_lightning_mnemonic

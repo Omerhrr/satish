@@ -346,10 +346,11 @@ def classify_path(method: str, path: str) -> str:
     """Map (method, path) to a route class. Keep this boring and testable."""
     if path.startswith(SKIP_PREFIXES):
         return ""  # unlimited: monitoring surfaces must not be throttleable
-    if path.startswith("/api/v1/auth"):
+    if path.startswith(("/api/v1/auth", "/api/oauth")):
         return RouteClass.AUTH
     if method not in ("GET", "HEAD", "OPTIONS") and path.startswith(
-        ("/api/v1/requests", "/api/v1/dev/payment-requests", "/api/v1/group", "/api/demo-shop/checkout")
+        ("/api/v1/requests", "/api/v1/dev/payment-requests", "/api/v1/group", "/api/demo-shop/checkout",
+         "/api/v1/agent/wallet", "/api/mcp")
     ):
         return RouteClass.MONEY  # creating payment requests and paying them
     if method in ("GET", "HEAD", "OPTIONS"):

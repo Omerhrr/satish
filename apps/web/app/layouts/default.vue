@@ -27,7 +27,7 @@ const walletTabs = [
 ];
 
 function walletOn(key: string) {
-  if (route.path === "/settings" || route.path === "/recovery" || route.path === "/developers") return key === "settings";
+  if (route.path === "/settings" || route.path === "/recovery" || route.path === "/developers" || route.path === "/agents") return key === "settings";
   if (route.path !== "/") return false;
   return ((route.query.s as string) || "home") === key;
 }

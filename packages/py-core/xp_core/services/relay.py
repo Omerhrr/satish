@@ -91,6 +91,20 @@ def render_notification_text(row: Notification, job_name: str | None = None) -> 
         ) if cur else "🔔 Your bitcoin price alert was hit."
     if row.kind == "savings.goal_reached":
         return f"🎉 You reached your savings goal \"{payload.get('name', '')}\". Well done!"
+    if row.kind == "agent.paid":
+        to = payload.get("to") or "someone"
+        note = f" for \"{payload['note']}\"" if payload.get("note") else ""
+        fee = int(payload.get("fee_sats") or 0)
+        fee_text = f" (+{fee:,} sats fee)" if fee else ""
+        return (
+            f"🤖 {payload.get('key_name', 'Your assistant')} paid {int(payload.get('amount_sats') or 0):,} sats{fee_text} "
+            f"to {to}{note} from your agent wallet. Didn't ask for this? Pause the key in Satish → Connect to Claude."
+        )
+    if row.kind == "agent.approval":
+        return (
+            f"🤖 {payload.get('key_name', 'Your assistant')} wants to pay {int(payload.get('amount_sats') or 0):,} sats "
+            f"to {payload.get('to', 'someone')}. Open Satish → Connect to Claude to review it."
+        )
     return f"Satish notification ({row.kind})."
 
 

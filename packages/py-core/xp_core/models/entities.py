@@ -361,7 +361,73 @@ class WatchedAddress(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+
+class AgentKey(Base):
+    """A key that lets an AI assistant (Claude, over MCP) use Satish for its owner.
+
+    Stored only as a hash and shown once. Scopes say what it may do; the two
+    limits cap what it may pay from the agent wallet without asking. Anything
+    bigger is sent to the owner's phone for approval."""
+
+    __tablename__ = "agent_keys"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    prefix: Mapped[str] = mapped_column(String(16))
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    scopes: Mapped[list] = mapped_column(JSON)  # read | request | pay
+    max_per_payment_sats: Mapped[int] = mapped_column(BigInteger, default=0)
+    max_per_day_sats: Mapped[int] = mapped_column(BigInteger, default=0)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AgentWallet(Base):
+    """A small Lightning wallet the owner funds for their AI assistant.
+
+    Unlike the main wallet, its phrase is on the server (encrypted with
+    XP_AGENT_WALLET_KEY), so the assistant can pay without the phone. Keep
+    only spending money in it; the owner can withdraw everything any time."""
+
+    __tablename__ = "agent_wallets"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    network: Mapped[str] = mapped_column(String(16))
+    mnemonic_enc: Mapped[str] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AgentPayment(Base):
+    """Every payment an assistant asked for, paid or not.
+
+    route=agent_wallet: paid from the agent wallet within the key's limits.
+    route=approval: waiting for (or decided by) the owner on their phone."""
+
+    __tablename__ = "agent_payments"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    key_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    route: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))  # sent | pending | failed | awaiting_approval | approved | declined | expired
+    destination: Mapped[str] = mapped_column(String(600))
+    destination_kind: Mapped[str] = mapped_column(String(16))  # username | lightning | bitcoin
+    amount_sats: Mapped[int] = mapped_column(BigInteger)
+    fee_sats: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    note: Mapped[str | None] = mapped_column(String(140), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)  # why it needs approval / why it failed
+    payment_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
 ALL_TABLES = [
+    AgentKey,
+    AgentWallet,
+    AgentPayment,
     User,
     TelegramAccount,
     Session,

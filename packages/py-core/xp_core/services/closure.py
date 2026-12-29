@@ -27,6 +27,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from xp_core.logging import get_logger
 from xp_core.models.entities import (
+    AgentKey,
+    AgentPayment,
+    AgentWallet,
     ApiKey,
     AuditEvent,
     DeviceLink,
@@ -118,13 +121,15 @@ async def export_user_data(session: AsyncSession, user: User) -> dict[str, Any]:
             await _rows(session, WebhookDelivery, WebhookDelivery.endpoint_id.in_(endpoint_ids)) if endpoint_ids else []
         ),
         "notifications": _dump(await _rows(session, Notification, Notification.user_id == uid), no_user),
+        "agent_keys": _dump(await _rows(session, AgentKey, AgentKey.user_id == uid), frozenset({"user_id", "key_hash"})),
+        "agent_payments": _dump(await _rows(session, AgentPayment, AgentPayment.user_id == uid), no_user),
     }
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "user_id": uid,
         "sections": sections,
         "disclosures": [
-            "Session and API key hashes and webhook signing secrets are not exported.",
+            "Session, API key and agent key hashes, webhook signing secrets and the agent wallet phrase are not exported.",
             "Your wallet, balances, contacts and notes are on your device, not on the server.",
             "This export reflects the database at generation time.",
         ],
@@ -159,6 +164,10 @@ async def close_account(
         reasons.append(
             f"{forwarding} Lightning payment(s) are still being passed on to you - try again in a minute"
         )
+    if await session.get(AgentWallet, uid) is not None:
+        reasons.append(
+            "you still have an agent wallet - move its sats back and remove it in Connect to Claude first"
+        )
     if user.status == "closed":
         reasons.append("account is already closed")
     if reasons:
@@ -188,6 +197,8 @@ async def close_account(
         await _erase("webhook_deliveries", WebhookDelivery, WebhookDelivery.endpoint_id.in_(endpoint_ids))
     await _erase("webhook_endpoints", WebhookEndpoint, WebhookEndpoint.user_id == uid)
     await _erase("api_keys", ApiKey, ApiKey.user_id == uid)
+    await _erase("agent_keys", AgentKey, AgentKey.user_id == uid)
+    await _erase("agent_payments", AgentPayment, AgentPayment.user_id == uid)
 
     # Rows left over from removed features, where those tables still exist.
     tables = await _existing_tables(session)

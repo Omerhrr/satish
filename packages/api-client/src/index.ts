@@ -58,6 +58,39 @@ export interface SavingsGoal {
   created_at: string;
 }
 
+export type AgentScope = "read" | "request" | "pay";
+export interface AgentKey {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: AgentScope[];
+  paused: boolean;
+  max_per_payment_sats: number;
+  max_per_day_sats: number;
+  spent_today_sats: number | null;
+  created_at: string;
+  last_used_at: string | null;
+}
+export interface AgentPayment {
+  id: string;
+  status: "sent" | "pending" | "failed" | "awaiting_approval" | "approved" | "declined" | "expired";
+  route: "agent_wallet" | "approval";
+  to: string;
+  kind: "username" | "lightning" | "bitcoin";
+  amount_sats: number;
+  fee_sats: number | null;
+  note: string | null;
+  reason: string | null;
+  created_at: string;
+  decided_at: string | null;
+}
+export interface AgentOverview {
+  keys: AgentKey[];
+  wallet: { available: boolean; exists: boolean; network: string };
+  ceilings: { max_per_payment_sats: number; max_per_day_sats: number; max_wallet_sats: number };
+  approvals: AgentPayment[];
+}
+
 export interface XpClientConfig {
   apiPort?: string | number;
   apiBase?: string;
@@ -83,6 +116,19 @@ export interface XpClient {
   devPaymentRequests: () => Promise<{ data: Record<string, any>[] }>;
   devPaymentRequest: (id: string) => Promise<Record<string, any>>;
   devDemoShop: () => Promise<{ url: string }>;
+  agentOverview: () => Promise<AgentOverview>;
+  agentCreateKey: (body: { name: string; scopes: AgentScope[]; max_per_payment_sats: number; max_per_day_sats: number }) => Promise<AgentKey & { secret: string }>;
+  agentUpdateKey: (id: string, body: Partial<Pick<AgentKey, "paused" | "scopes" | "max_per_payment_sats" | "max_per_day_sats" | "name">>) => Promise<AgentKey>;
+  agentRevokeKey: (id: string) => Promise<void>;
+  agentCreateWallet: () => Promise<{ exists: boolean; balance_sats: number }>;
+  agentWallet: () => Promise<{ exists: boolean; available: boolean; balance_sats?: number; history?: { direction: string; amount_sats: number; fee_sats?: number; status?: string; at?: number }[] }>;
+  agentTopup: (amount_sats?: number) => Promise<{ invoice: string; balance_sats: number }>;
+  agentWithdraw: (amount_sats?: number) => Promise<{ status: string; amount_sats: number; fee_sats: number }>;
+  agentRemoveWallet: () => Promise<void>;
+  agentPayments: () => Promise<{ data: AgentPayment[] }>;
+  agentApproval: (id: string) => Promise<AgentPayment & { destination: string; key_name: string }>;
+  agentApprovalDone: (id: string, ref?: string) => Promise<AgentPayment>;
+  agentApprovalDecline: (id: string) => Promise<AgentPayment>;
   currentNames: (network: string, identityPubkeys: string[]) => Promise<Record<string, string>>;
   groupPayment: (id: string) => Promise<{ id: string; kind: string; to_username: string; amount_sats: number; display: string; note: string | null; already_paid: boolean }>;
   groupPaid: (id: string, ref: string) => Promise<{ status: string }>;
@@ -271,6 +317,19 @@ export function createXpClient(config: XpClientConfig = {}): XpClient {
     devCreatePaymentRequest: (body) => request("/api/v1/dev/payment-requests", { method: "POST", body: JSON.stringify(body) }),
     devPaymentRequests: () => request("/api/v1/dev/payment-requests"),
     devDemoShop: () => request("/api/v1/dev/demo-shop", { method: "POST" }),
+    agentOverview: () => request("/api/v1/agent"),
+    agentCreateKey: (body) => request("/api/v1/agent/keys", { method: "POST", body: JSON.stringify(body) }),
+    agentUpdateKey: (id, body) => request(`/api/v1/agent/keys/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+    agentRevokeKey: (id) => request<void>(`/api/v1/agent/keys/${id}`, { method: "DELETE" }),
+    agentCreateWallet: () => request("/api/v1/agent/wallet", { method: "POST" }),
+    agentWallet: () => request("/api/v1/agent/wallet"),
+    agentTopup: (amount_sats) => request("/api/v1/agent/wallet/topup", { method: "POST", body: JSON.stringify({ amount_sats: amount_sats ?? null }) }),
+    agentWithdraw: (amount_sats) => request("/api/v1/agent/wallet/withdraw", { method: "POST", body: JSON.stringify({ amount_sats: amount_sats ?? null }) }),
+    agentRemoveWallet: () => request<void>("/api/v1/agent/wallet", { method: "DELETE" }),
+    agentPayments: () => request("/api/v1/agent/payments"),
+    agentApproval: (id) => request(`/api/v1/agent/approvals/${encodeURIComponent(id)}`),
+    agentApprovalDone: (id, ref) => request(`/api/v1/agent/approvals/${encodeURIComponent(id)}/done`, { method: "POST", body: JSON.stringify({ ref: ref ?? null }) }),
+    agentApprovalDecline: (id) => request(`/api/v1/agent/approvals/${encodeURIComponent(id)}/decline`, { method: "POST" }),
     devPaymentRequest: (id) => request(`/api/v1/dev/payment-requests/${encodeURIComponent(id)}`),
     currentNames: (network, identityPubkeys) =>
       request("/api/v1/handles/current-names", { method: "POST", body: JSON.stringify({ network, identity_pubkeys: identityPubkeys }) }),

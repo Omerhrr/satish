@@ -77,3 +77,9 @@ The project began under another name. Server settings keep the `XP_` prefix, and
 Satish AI, a research assistant paid in TK credits, was the first app built on Satish payments during the Btrust Build-A-thon. Afterwards it was removed so Satish could focus on the wallet and payments: less code, a smaller attack surface, no AI provider keys to run, and an extension that no longer needs to read web pages. Its code is in the git history.
 
 Its database tables were left in place rather than dropped, so no records were deleted without a decision. Wallets still scan the address range (index 5000 up) where TK payments used to land, so an operator never loses sight of that money. The operator Lightning wallet stayed: it now serves only developer payments, under its original `XP_TK_*` setting names.
+
+## 17. Connect to Claude: approvals for the main wallet, an agent wallet for small payments
+
+Assistants connect over MCP with an agent key. The main wallet can't be spent from the server, so payments from it become approvals the owner completes on their phone. For payments without the phone, an optional per-user agent wallet (Breez Spark, phrase encrypted on the server) spends within the key's limits and server ceilings.
+
+**Trade-off:** the agent wallet is custodial on the server, so it's capped and disclosed. claude.ai only supports OAuth for connectors, so the sign-in page asks for the agent key rather than a Telegram login (not possible in a plain browser).

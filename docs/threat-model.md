@@ -12,6 +12,8 @@ What we protect, who might attack it, and how Satish stops them. Open gaps are i
 | Developer API keys and webhook secrets | server; API keys stored only as hashes |
 | The operator's Lightning wallet | server; receives developer Lightning payments and forwards them |
 | Sessions | server stores only hashes |
+| Agent keys (Connect to Claude) | server, as hashes; revocable |
+| Agent wallets | server, phrase encrypted with `XP_AGENT_WALLET_KEY`; small spending balances only |
 
 ## Threats and what stops them
 
@@ -36,6 +38,12 @@ Telegram's login data is checked with the bot token and must be recent. Extensio
 **A payment request marked paid twice, or a Lightning forward sent twice.**
 Marking a request paid is a compare-and-set on its status, so only one check can win. Each forward uses a fixed idempotency key made from the request id, so a retry can't pay the developer twice.
 
+**An AI assistant is tricked, or its key leaks.**
+An agent key can never spend from the main wallet: those payments become approvals the owner confirms on their phone, with the normal review. It can spend only from the agent wallet, and only within the key's per-payment and daily limits (fees included) and the server's ceilings, enforced on the server. The owner gets a Telegram message for every payment, and can pause or revoke the key at once, which also cuts off its OAuth tokens. Keys are never put in URLs, so they don't end up in logs.
+
+**The server is hacked: agent wallets.**
+Agent wallet phrases are on the server, encrypted with `XP_AGENT_WALLET_KEY`. Someone with the server and that key could spend them. That's why they're capped (500,000 sats by default) and meant for spending money only.
+
 **A developer's key leaks.**
 It can only create and read that developer's payment requests: it can't see balances or move money. Keys can be revoked in the app.
 
@@ -54,5 +62,5 @@ The browser extension can't read the pages you visit: it has no content scripts 
 ## Still open
 
 - No independent security review yet.
-- The operator wallet's phrase is on the server (see above).
+- The operator wallet's phrase is on the server (see above), and so are agent wallet phrases (encrypted).
 - Spark's operators are part of the Lightning trust model: they can't take funds, but they are not as trust-free as plain Bitcoin.

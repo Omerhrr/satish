@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     account,
+    agent,
     auth,
     developers,
     device_link,
@@ -29,6 +30,7 @@ api_router.include_router(money.router)
 api_router.include_router(group_pay.router)
 api_router.include_router(developers.router)
 api_router.include_router(account.router)
+api_router.include_router(agent.router)
 api_router.include_router(notifications.router)
 api_router.include_router(onramp.router)
 api_router.include_router(ops.router)

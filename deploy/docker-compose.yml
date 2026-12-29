@@ -16,6 +16,7 @@ x-env: &env
   XP_TK_LIGHTNING_NETWORK: ${LIGHTNING_NETWORK:-regtest}
   XP_BREEZ_API_KEY: ${BREEZ_API_KEY:-}
   XP_WALLET_DATA_DIR: /data/wallets
+  XP_AGENT_WALLET_STORAGE_DIR: /data/agent-wallets
 
 x-python: &python
   build:

@@ -18,6 +18,7 @@ This is an **internal** review, done while building Satish. It is not a substitu
 | Developer API | keys are hashed and shown once; keys only reach their owner's requests; webhooks are signed; webhook URLs must be public `https`; Lightning forwarding happens once per request | `tests/test_developers.py` |
 | Demo shop | forged or expired passes are refused; prices come from the server | `tests/test_demo_shop.py` |
 | Sign-in | tampered, stale or wrong-bot Telegram data is refused; sessions expire and can be revoked | `tests/test_telegram_auth.py` |
+| Connect to Claude | keys hashed and shown once; scopes enforced per tool; agent wallet payments within per-payment, daily (fees included) and server limits; Bitcoin and over-limit payments become phone approvals; idempotent; paused or revoked keys and their OAuth tokens stop at once; OAuth needs PKCE, a registered redirect, one-time codes | `tests/test_agent.py` |
 | Account closure | export never includes key hashes or webhook secrets; closure erases the user's rows, including leftovers from removed features | `tests/test_account.py` |
 | Abuse | rate limits per kind of route, shared across workers with Redis | `tests/test_ratelimit_redis.py` |
 | Operator tools | `/ops` needs a configured credential; every attempt is logged | `tests/test_ops_identity.py` |

@@ -121,6 +121,11 @@ def create_app() -> FastAPI:
     from app.api.demo_shop import router as demo_shop_router
 
     app.include_router(demo_shop_router)
+    from app.api.mcp import router as mcp_router
+    from app.api.oauth import router as oauth_router
+
+    app.include_router(mcp_router)  # Claude over MCP: /api/mcp
+    app.include_router(oauth_router)  # its OAuth sign-in and /.well-known metadata
 
     @app.on_event("startup")
     async def _startup() -> None:

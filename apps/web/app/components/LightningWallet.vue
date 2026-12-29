@@ -210,7 +210,7 @@ import { LightningError, type FeeQuote, type SendTarget } from "~/lib/lightning"
 import { WrongPassword } from "~/lib/wallet-core";
 
 const props = defineProps<{ hide: boolean; username: string | null; compact?: boolean }>();
-const emit = defineEmits<{ (e: "pay-onchain", address: string): void; (e: "pay-user-onchain", username: string): void }>();
+const emit = defineEmits<{ (e: "pay-onchain", address: string): void; (e: "pay-user-onchain", username: string): void; (e: "sent", ref: string): void }>();
 const fallbackUser = ref("");
 
 const ln = useLightning();
@@ -479,6 +479,7 @@ async function confirmSend() {
   try {
     const p = await ln.send(prep.value, idem);
     sentPending.value = p.status === "pending";
+    emit("sent", String((p as any).id ?? (p as any).payment?.id ?? "lightning"));
     if (toUser.value) w.rememberUsername(toUser.value.username, toUser.value.identityPubkey);
     go("sent");
   } catch (e) {

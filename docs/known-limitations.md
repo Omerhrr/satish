@@ -37,4 +37,5 @@ What Satish can't do yet, or does with a catch. If you find something missing fr
 | The wallet isn't synced between devices | Each device restores from the 12 words or the Telegram backup. | By design: keys stay per device. |
 | Operator tools use one shared credential | `/ops` needs `XP_OPS_OPERATOR_TOKEN`, but there are no per-person operator accounts. | Per-operator sign-in. |
 | Old Satish AI tables stay in existing databases | The feature was removed, but its tables (tasks, TK ledger and so on) were left in place so no data was deleted without a decision. A closing account's rows in them are still erased. | Drop them with a migration once the operator no longer needs the records. |
+| The agent wallet is held by the server | So Claude can pay without the phone, its phrase is on the server (encrypted). It is capped and meant for spending money only. | A future version could use spending-limited Lightning connections (like Nostr Wallet Connect) to the phone's own wallet. |
 | No automated CI on GitHub yet | Tests are run before each release by hand. | Add GitHub Actions. |
