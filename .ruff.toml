@@ -1,9 +1,6 @@
-# Ruff configuration for the xp monorepo.
-# Generated code (lnd gRPC stubs) and standalone drill/probe instruments are
-# excluded: they are not app code and must not gate CI.
+# Ruff configuration for Satish. Scripts and the web app are excluded.
 exclude = [
     ".venv",
-    "services/lightning-adapter/lightning_adapter/lnd_stubs",
     "scripts",
     "apps/web",
 ]
@@ -17,5 +14,3 @@ ignore = [
 [lint.per-file-ignores]
 # tests: white-box provider seams (underscore access) + long literals
 "tests/*" = ["SLF001"]
-# adapter internals: deliberate dataclass/state patterns
-"services/lightning-adapter/*" = ["RUF012"]

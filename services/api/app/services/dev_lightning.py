@@ -5,7 +5,7 @@ see payments to it. For API payment requests Satish therefore receives the
 payment itself and forwards it:
 
 1. On creation, Satish's own Lightning wallet (the operator wallet, see
-   tk_lightning) makes an invoice for the exact amount.
+   operator_lightning) makes an invoice for the exact amount.
 2. Every few seconds the API checks that wallet; a paid invoice marks the
    request paid (paid_via=lightning), notifies the owner and queues the
    request.paid webhook straight away.
@@ -22,6 +22,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from app.services import operator_lightning
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from xp_core.config import Settings
@@ -29,8 +30,6 @@ from xp_core.logging import get_logger
 from xp_core.models.entities import Notification, PaymentRequest, WalletHandle
 from xp_core.services import handles as svc
 from xp_core.services.webhooks import queue_event
-
-from app.services import tk_lightning
 
 log = get_logger(__name__)
 
@@ -44,7 +43,7 @@ class NoLightning(RuntimeError):
 
 def lightning_ready(settings: Settings, handle: WalletHandle | None) -> str | None:
     """Why Lightning can't be offered for this owner, or None if it can."""
-    if not tk_lightning.available(settings):
+    if not operator_lightning.available(settings):
         return "Lightning payments aren't set up on this Satish server yet."
     if handle is None or not handle.spark_address:
         return "Open Lightning once in your Satish wallet so payments can be forwarded to it."
@@ -60,7 +59,7 @@ async def attach_invoice(session: AsyncSession, req: PaymentRequest, handle: Wal
     if why:
         raise NoLightning(why)
     desc = f"Satish · @{req.username}" + (f" · {req.note}" if req.note else "")
-    req.ln_invoice = await tk_lightning.get_wallet(settings).create_invoice(req.amount_sats, desc[:120], INVOICE_EXPIRY)
+    req.ln_invoice = await operator_lightning.get_wallet(settings).create_invoice(req.amount_sats, desc[:120], INVOICE_EXPIRY)
     req.ln_destination = handle.spark_address
 
 
@@ -71,11 +70,11 @@ def _key(req: PaymentRequest) -> str:
 async def settle(session: AsyncSession, rows: list[PaymentRequest], settings: Settings) -> int:
     """Mark paid any open request whose Lightning invoice was paid."""
     rows = [r for r in rows if r.ln_invoice and r.status == "open"]
-    if not rows or not tk_lightning.available(settings):
+    if not rows or not operator_lightning.available(settings):
         return 0
     oldest = min(r.created_at for r in rows)
     since = int(oldest.replace(tzinfo=UTC).timestamp()) - 60
-    paid = await tk_lightning.get_wallet(settings).paid_invoices(since)
+    paid = await operator_lightning.get_wallet(settings).paid_invoices(since)
     n = 0
     now = datetime.now(UTC).replace(tzinfo=None)
     for r in rows:
@@ -100,7 +99,7 @@ async def forward_pending(session: AsyncSession, settings: Settings) -> dict[str
         await session.execute(select(PaymentRequest).where(PaymentRequest.forward_status == "pending").limit(50))
     ).scalars().all()
     sent = failed = 0
-    wallet = tk_lightning.get_wallet(settings) if rows else None
+    wallet = operator_lightning.get_wallet(settings) if rows else None
     for r in rows:
         r.forward_attempts = (r.forward_attempts or 0) + 1
         try:

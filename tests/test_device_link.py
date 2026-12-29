@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from xp_core.config import get_settings
-
 from app.api.v1.device_link import bot_key
-from tests.test_agent_runtime import client  # noqa: F401  (fixture)
+from xp_core.config import get_settings
 
 
 async def test_extension_links_to_telegram_account_once(client, monkeypatch):
@@ -24,8 +22,8 @@ async def test_extension_links_to_telegram_account_once(client, monkeypatch):
     got = await client.post("/api/v1/auth/link/poll", json={"poll_token": poll})
     assert got.status_code == 200
     token = got.json()["session_token"]
-    bal = await client.get("/api/v1/xp/balance", headers={"Authorization": f"Bearer {token}"})
-    assert bal.json()["balance_xp"] == s.tk_welcome_bonus  # same account economy as Telegram
+    me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200  # the extension is signed in to the same account
     again = await client.post("/api/v1/auth/link/poll", json={"poll_token": poll})
     assert again.status_code == 404  # a session is handed out once
 

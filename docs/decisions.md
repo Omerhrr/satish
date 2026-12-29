@@ -40,58 +40,40 @@ Amounts can be typed in sats or any currency (live rates from CoinGecko and open
 
 One Nuxt app, two builds. The browser extension (Manifest V3, side panel) signs in by sending a one-time code to the bot, so it shares the Telegram account. The wallet itself is per device.
 
-## 9. Satish AI is an app built on Satish payments, not part of the wallet
-
-Satish AI shows what developers can build on Satish payments. It has no wallet tools, no wallet wording in its instructions, and may not import wallet code (`tests/test_ai_isolation.py`). Paying anyone is always something the person does in the wallet.
-
-## 10. TK credits
-
-Satish AI is paid for in TK, a usage credit that can only be spent there. 300 TK free per account; 1 sat = 5 TK; minimum 500 TK. Tasks are charged for what they use, holding at most 1,000 TK while running.
-
-TK changes only through an append-only ledger. Each purchase gets its own Bitcoin address or Lightning invoice, settlement is a compare-and-set, and the ledger entry has a unique key, so a payment can't credit twice.
-
-## 11. TK is paid into the operator's own Satish wallet
-
-`XP_TK_WALLET_MNEMONIC` is the 12 words of the operator's Satish wallet. Bitcoin purchases use its addresses from index 5000 up (apart from everyday and @username addresses), and Lightning purchases use invoices from the same Lightning wallet, running on the server.
-
-**Trade-off:** that phrase is on the server, so it should be a separate wallet with a small balance.
-
-## 12. Satish AI delivers to Telegram, then forgets
-
-Finished answers and files are sent to the person's Telegram chat; then the server deletes its copies. Research reads real web pages behind a wall that blocks private network addresses, and page contents are treated as untrusted data.
-
-## 13. Satish AI has its own worker
-
-AI tasks run on a separate worker and queue, so they never wait behind payment checks. Tasks that don't start within 3 minutes are stopped and their TK returned.
-
-## 14. Satish for developers
+## 9. Satish for developers
 
 API keys (`sk_test_`, `sk_live_`, stored hashed, shown once) can only create, read and cancel their owner's payment requests. Requests take sats or any currency, `metadata` and `redirect_url`. Webhooks are signed (`Satish-Signature: t=...,v1=HMAC-SHA256`), retried with backoff, and only sent to public `https` addresses.
 
 Bitcoin goes straight to the developer's @username address pool.
 
-## 15. Developer Lightning: Satish receives, then forwards
+## 10. Developer Lightning: Satish receives, then forwards
 
 A developer's Lightning wallet is on their phone, so the server can't see payments to it. Satish's operator Lightning wallet issues the invoice, marks the request paid at once (so the webhook fires immediately), then forwards the sats to the developer's Spark address, once per request (with a stable idempotency key), retrying up to 6 times.
 
 **Trade-off:** Satish holds the money for a few seconds. Chosen so developers get instant webhooks. `methods: ["onchain"]` opts out.
 
-## 16. A real demo shop
+## 11. A real demo shop
 
 Kaduna Kicks is a separate web page with its own "server" that prices carts from its own catalogue and calls the payment request code exactly as a merchant would. It is opened from the app with a signed 4-hour pass, and orders are paid to whoever opened it.
 
-## 17. Dev mode fails closed
+## 12. Dev mode fails closed
 
 Dev mode (sign-in without Telegram) is off by default and refused in staging and production.
 
-## 18. Operator tools need a credential
+## 13. Operator tools need a credential
 
 `/ops` routes need `XP_OPS_OPERATOR_TOKEN`, compared in constant time, and every attempt is logged. Without it, they stay closed.
 
-## 19. Rate limits, shared across workers
+## 14. Rate limits, shared across workers
 
-Token-bucket limits per kind of route (sign-in, money, AI, reading), keyed by the signed-in user. With Redis they are shared across workers.
+Token-bucket limits per kind of route (sign-in, money, reading), keyed by the signed-in user. With Redis they are shared across workers.
 
-## 20. Settings keep the `XP_` prefix
+## 15. Settings keep the `XP_` prefix
 
-The project began under another name. Server settings keep the `XP_` prefix, and some internal names keep `xp`, so existing servers and databases keep working. Everything people see says Satish and TK.
+The project began under another name. Server settings keep the `XP_` prefix, and some internal names keep `xp`, so existing servers and databases keep working. Everything people see says Satish.
+
+## 16. Satish AI was removed after the hackathon
+
+Satish AI, a research assistant paid in TK credits, was the first app built on Satish payments during the Btrust Build-A-thon. Afterwards it was removed so Satish could focus on the wallet and payments: less code, a smaller attack surface, no AI provider keys to run, and an extension that no longer needs to read web pages. Its code is in the git history.
+
+Its database tables were left in place rather than dropped, so no records were deleted without a decision. Wallets still scan the address range (index 5000 up) where TK payments used to land, so an operator never loses sight of that money. The operator Lightning wallet stayed: it now serves only developer payments, under its original `XP_TK_*` setting names.

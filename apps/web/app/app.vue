@@ -26,12 +26,11 @@ async function checkSession() {
   }
 }
 
-/** Right-click "Ask Satish AI" / "Pay with Satish" from the background. */
+/** Right-click "Pay with Satish" from the background. */
 async function handlePending() {
   const p = await takePending();
   if (!p) return;
-  if (p.type === "ask") await router.push({ path: "/tasks", query: { ask: p.text } });
-  else await router.push({ path: "/", query: { pay: p.uri } });
+  await router.push({ path: "/", query: { pay: p.uri } });
 }
 
 onMounted(() => {

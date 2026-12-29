@@ -2,7 +2,7 @@
   <div class="signin">
     <img class="logo" src="/logo.png" alt="Satish" width="56" height="56" />
     <h1>Satish in your browser</h1>
-    <p class="sub">Sign in with your Telegram account. Same TK, same tasks, same @username.</p>
+    <p class="sub">Sign in with your Telegram account. Same account, same @username.</p>
 
     <section class="card">
       <template v-if="state === 'loading'">

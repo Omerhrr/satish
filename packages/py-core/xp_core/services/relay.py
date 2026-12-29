@@ -1,6 +1,6 @@
-"""Notification relay sweep (phase 9, KL-06).
+"""Notification relay sweep.
 
-Pushes condition notifications to Telegram via the Bot API. The invariant is
+Pushes notifications (payments, alerts) to Telegram via the Bot API. The invariant is
 EXACTLY ONE relay decision per notification: every sweep pass ends each
 never-relayed notification in a terminal ``relay_status`` of
 
@@ -14,7 +14,7 @@ never-relayed notification in a terminal ``relay_status`` of
   the push, no linked Telegram account, or past the lookback window.
 
 The provider is injected (canned | bot_api) so this module never imports the
-adapter package - the worker wires them together, mirroring the email flow.
+adapter package - the worker wires them together.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from xp_core.config import Settings
 from xp_core.logging import get_logger
-from xp_core.models.entities import Notification, ScheduledJob, TelegramAccount
+from xp_core.models.entities import Notification, TelegramAccount
 
 log = get_logger(__name__)
 
@@ -66,28 +66,9 @@ class RelayCounters:
         }
 
 
-def render_notification_text(row: Notification, job_name: str | None) -> str:
+def render_notification_text(row: Notification, job_name: str | None = None) -> str:
     """Plain-text message body per notification kind (no parse-mode)."""
     payload = row.payload or {}
-    label = f" for \"{job_name}\"" if job_name else ""
-    if row.kind == "automation.run_succeeded":
-        return f"Satish automation{label}: run succeeded."
-    if row.kind == "automation.run_failed":
-        error = payload.get("error") or "unknown error"
-        return f"Satish automation{label}: run failed - {error}"
-    if row.kind == "automation.auto_paused":
-        reason = payload.get("reason") or "policy"
-        return (
-            f"Satish automation{label}: paused automatically ({reason}). "
-            "Review it in the Mini App before resuming."
-        )
-    if row.kind == "automation.balance_below":
-        balance = payload.get("balance")
-        threshold = payload.get("threshold")
-        return (
-            f"Satish automation{label}: balance fell below threshold "
-            f"({balance} TK < {threshold} TK). Fund TK credits to keep it running."
-        )
     if row.kind == "request.paid":
         amount = payload.get("amount_sats") or 0
         note = payload.get("note")
@@ -146,18 +127,6 @@ async def relay_pending_notifications(
     chat_by_user: dict[str, int] = {
         account.user_id: account.telegram_user_id for account in accounts
     }
-    job_ids = {row.job_id for row in rows if row.job_id}
-    labels: dict[str, str] = {}
-    if job_ids:
-        jobs = (
-            await session.execute(
-                select(ScheduledJob).where(ScheduledJob.id.in_(job_ids))
-            )
-        ).scalars()
-        for job in jobs:
-            objective = (job.task_template or {}).get("objective")
-            labels[job.id] = str(objective)[:80] if objective else job.schedule
-
     counters = RelayCounters()
     for row in rows:
         if row.read_at is not None:
@@ -184,7 +153,7 @@ async def relay_pending_notifications(
             counters.skipped_stale += 1
             continue
 
-        text = render_notification_text(row, labels.get(row.job_id or ""))
+        text = render_notification_text(row)
         counters.attempted += 1
         outcome = await provider.send_message(chat_id=chat_id, text=text)
         row.relay_status = outcome.status

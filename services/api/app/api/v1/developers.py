@@ -31,7 +31,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from xp_core.config import get_settings
 from xp_core.db import get_session
 from xp_core.logging import get_logger
-from xp_core.models.entities import ApiKey, PaymentRequest, User, WebhookDelivery, WebhookEndpoint
+from xp_core.models.entities import (
+    ApiKey,
+    PaymentRequest,
+    User,
+    WebhookDelivery,
+    WebhookEndpoint,
+)
 from xp_core.services import handles as svc
 from xp_core.services import webhooks as wh
 

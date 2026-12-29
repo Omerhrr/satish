@@ -1,356 +1,95 @@
-"""KL-10 tests: self-serve account export + ledger-aware closure.
-
-Acceptance coverage:
-- "Data export": one JSON document with every owned surface; secrets
-  (token hashes, credential ciphertexts) never exported and their absence
-  disclosed.
-- "Ledger-aware closure": refuses with precise reasons while anything is
-  in flight (running tasks, pending approvals, open payment intents,
-  nonzero balance - no fabricated forfeit entry), requires clean
-  reconciliation, then erases user content, anonymizes identity, scrubs
-  content of structural rows, and keeps the immutable money/evidence trail.
-"""
+"""Account export and closure."""
 
 from __future__ import annotations
 
-import uuid
-
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
-from xp_core.config import get_settings
+from sqlalchemy import select, text
 from xp_core.models.entities import (
-    Approval,
-    Artifact,
+    ApiKey,
     AuditEvent,
-    ConnectedService,
-    EmailDraft,
     Notification,
-    PaymentIntent,
-    ScheduledJob,
-    ServiceCredential,
+    PaymentRequest,
+    PriceAlert,
     Session,
-    Task,
-    TaskEvent,
-    TaskStep,
     TelegramAccount,
-    Wallet,
-    WalletTransaction,
-    XpLedgerEntry,
+    WalletHandle,
+    WebhookEndpoint,
 )
-from xp_core.services import ledger
-from xp_core.services.closure import ERASED_ON_CLOSURE
 from xp_core.services.security import create_session
-from xp_core.services.storage import LocalStorage
-
-# fixtures
 
 
-@pytest.fixture()
-async def client(session, dev_user):
-    from app.main import app
-
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c
-
-
-@pytest.fixture()
-def settings():
-    return get_settings()
-
-
-async def seed_rich_user(session, user, *, with_balance: bool = False) -> None:
-    """A realistic owned-data set for export/closure tests."""
-    if with_balance:
-        await ledger.credit_purchase(
-            session, user_id=user.id, amount=40, payment_intent_id=f"seed-{user.id}"
-        )
-    wallet = Wallet(
-        user_id=user.id, wallet_type="software", network="regtest", status="active"
+async def seed(session, user):
+    session.add_all(
+        [
+            TelegramAccount(user_id=user.id, telegram_user_id=4242, username="ada"),
+            WalletHandle(user_id=user.id, network="testnet", username="ada", identity_pubkey="02" + "ab" * 32),
+            PriceAlert(user_id=user.id, currency="NGN", direction="above", target=150_000_000),
+            ApiKey(user_id=user.id, name="shop", prefix="sk_test_abcd", key_hash="SECRET-HASH", network="testnet"),
+            WebhookEndpoint(user_id=user.id, url="https://example.com/hook", secret="whsec_SECRET", events=["request.paid"]),
+            Notification(user_id=user.id, kind="request.paid", payload={"amount_sats": 1000}),
+        ]
     )
-    session.add(wallet)
-    await session.flush()
-    session.add(
-        WalletTransaction(
-            wallet_id=wallet.id,
-            transaction_type="receive",
-            amount_sats=1000,
-            fee_sats=0,
-            status="confirmed",
-        )
-    )
-    task = Task(
-        user_id=user.id,
-        objective="find suppliers",
-        status="completed",
-        budget_xp=10,
-        deliverable="report.pdf",
-    )
-    session.add(task)
-    await session.flush()
-    session.add(
-        TaskStep(task_id=task.id, step_index=0, tool_name="web.search", status="succeeded")
-    )
-    session.add(TaskEvent(task_id=task.id, seq=0, event_type="plan", payload={"steps": 1}))
-    session.add(
-        ScheduledJob(
-            user_id=user.id,
-            task_template={"objective": "weekly monitor"},
-            schedule="hourly",
-            status="active",
-        )
-    )
-    session.add(
-        Notification(user_id=user.id, kind="automation.run_succeeded", payload={})
-    )
-    session.add(
-        EmailDraft(
-            user_id=user.id,
-            to_address="a@b.c",
-            subject="s",
-            body="b",
-            digest="d" * 64,
-            status="drafted",
-        )
-    )
-    connection = ConnectedService(user_id=user.id, provider="smtp", status="linked")
-    session.add(connection)
-    await session.flush()
-    session.add(
-        ServiceCredential(
-            connection_id=connection.id, ciphertext="fernet-blob-never-exported"
-        )
-    )
-    await session.flush()
+    await session.commit()
 
 
 @pytest.mark.asyncio
-async def test_export_contains_all_sections_and_no_secrets(
-    client, session, dev_user, settings
-):
-    await seed_rich_user(session, dev_user)
-    await session.commit()
+async def test_export_has_everything_but_secrets(client, session, dev_user):
+    await seed(session, dev_user)
     resp = await client.get("/api/v1/account/export")
     assert resp.status_code == 200
-    assert "attachment" in resp.headers["content-disposition"]
-    doc = resp.json()
-    sections = doc["sections"]
-    for name in (
-        "profile",
-        "telegram_accounts",
-        "sessions",
-        "wallets",
-        "wallet_transactions",
-        "payment_intents",
-        "xp_account",
-        "xp_ledger_entries",
-        "tasks",
-        "task_steps",
-        "task_events",
-        "approvals",
-        "artifacts",
-        "scheduled_jobs",
-        "automation_runs",
-        "notifications",
-        "connected_services",
-        "email_drafts",
-    ):
-        assert name in sections, f"missing export section: {name}"
-    assert sections["tasks"][0]["objective"] == "find suppliers"
-    assert sections["connected_services"][0]["provider"] == "smtp"
-    # secrets never exported
-    assert all("token_hash" not in s for s in sections["sessions"])
-    assert "service_credentials" not in sections
-    assert "fernet-blob" not in resp.text
-    assert any("token hash" in d.lower() for d in doc["disclosures"])
-    assert any("credential" in d.lower() for d in doc["disclosures"])
+    assert "satish-account-export" in resp.headers["content-disposition"]
+    body = resp.json()
+    for section in ("usernames", "price_alerts", "api_keys", "webhook_endpoints", "notifications", "sessions"):
+        assert section in body["sections"]
+    raw = resp.text
+    assert "SECRET-HASH" not in raw and "whsec_SECRET" not in raw
+    assert body["sections"]["usernames"][0]["username"] == "ada"
 
 
 @pytest.mark.asyncio
-async def test_closure_blocked_by_running_task(client, session, dev_user):
+async def test_closure_waits_for_lightning_forward(client, session, dev_user):
     session.add(
-        Task(
-            user_id=dev_user.id,
-            objective="running now",
-            status="running",
-            budget_xp=5,
-        )
-    )
-    await session.commit()
-    resp = await client.post(
-        "/api/v1/account/closure", json={"confirm": "CLOSE"}
-    )
-    assert resp.status_code == 409
-    assert any("running" in r for r in resp.json()["detail"]["reasons"])
-
-
-@pytest.mark.asyncio
-async def test_closure_blocked_by_pending_approval(client, session, dev_user):
-    session.add(
-        Approval(
-            user_id=dev_user.id,
-            action_type="email.send",
-            action_digest="a" * 64,
-            status="pending",
+        PaymentRequest(
+            id="req_forwarding01", user_id=dev_user.id, username="ada", network="testnet", address="tb1qtest",
+            identity_pubkey="02" + "ab" * 32, signature="00", amount_sats=1000, forward_status="pending",
         )
     )
     await session.commit()
     resp = await client.post("/api/v1/account/closure", json={"confirm": "CLOSE"})
     assert resp.status_code == 409
-    assert any("approval" in r for r in resp.json()["detail"]["reasons"])
-
-
-@pytest.mark.asyncio
-async def test_closure_blocked_by_open_payment_intent(client, session, dev_user):
-    session.add(
-        PaymentIntent(
-            user_id=dev_user.id,
-            amount_sats=1000,
-            xp_amount=100_000,
-            status="pending",
-            direction="receive",
-            idempotency_key=f"pi-{uuid.uuid4()}",
-        )
-    )
-    await session.commit()
-    resp = await client.post("/api/v1/account/closure", json={"confirm": "CLOSE"})
-    assert resp.status_code == 409
-    assert any("payment intent" in r for r in resp.json()["detail"]["reasons"])
-
-
-@pytest.mark.asyncio
-async def test_closure_blocked_by_nonzero_balance_discloses_no_forfeit(
-    client, session, dev_user
-):
-    from tests.test_automation import seed_xp
-
-    await seed_xp(session, dev_user, 40)
-    resp = await client.post("/api/v1/account/closure", json={"confirm": "CLOSE"})
-    assert resp.status_code == 409
-    reasons = resp.json()["detail"]["reasons"]
-    assert any("balance" in r for r in reasons)
-    assert any("forfeit" in r for r in reasons)  # honesty: no fabricated write
-
-
-@pytest.mark.asyncio
-async def test_closure_blocked_by_dirty_reconciliation(client, session, dev_user):
-    from tests.test_automation import seed_xp
-
-    await seed_xp(session, dev_user, 40)
-    await ledger.charge_usage(
-        session, user_id=dev_user.id, task_id="t-dirty", amount=40
-    )
-    await session.commit()
-    # Inject a ledger entry behind the balance cache: balance check passes
-    # (0) but reconciliation must refuse (sum of entries != balance).
-    import uuid as _uuid
-
-    session.add(
-        XpLedgerEntry(
-            user_id=dev_user.id,
-            entry_type="purchase",
-            amount=25,
-            balance_after=25,
-            idempotency_key=f"dirty-{_uuid.uuid4()}",
-        )
-    )
-    await session.commit()
-    resp = await client.post("/api/v1/account/closure", json={"confirm": "CLOSE"})
-    assert resp.status_code == 409
-    assert any("reconciliation" in r for r in resp.json()["detail"]["reasons"])
+    assert any("Lightning" in r for r in resp.json()["detail"]["reasons"])
 
 
 @pytest.mark.asyncio
 async def test_closure_requires_typed_confirmation(client, session, dev_user):
     resp = await client.post("/api/v1/account/closure", json={"confirm": "close"})
-    assert resp.status_code == 422  # Literal["CLOSE"] gate
+    assert resp.status_code == 422
 
 
 @pytest.mark.asyncio
-async def test_closure_happy_path_erases_anonymizes_retains(
-    client, session, dev_user, settings
-):
-    await seed_rich_user(session, dev_user)
-    # a real artifact file on disk
-    storage = LocalStorage(settings.artifact_dir)
-    key = f"closure-test/{uuid.uuid4()}.pdf"
-    storage.save_bytes(key, b"%PDF-1.4 test")
-    session.add(
-        Artifact(
-            user_id=dev_user.id,
-            object_key=key,
-            content_type="application/pdf",
-            size_bytes=12,
-            status="ready",
-        )
-    )
-    ledger_count_before = len(
-        (await session.execute(select(XpLedgerEntry))).scalars().all()
-    )
+async def test_closure_erases_data_and_leftover_ai_rows(client, session, dev_user):
+    await seed(session, dev_user)
+    # A table left over from the removed Satish AI feature, as in an older database.
+    await session.execute(text("CREATE TABLE ai_memories (id TEXT PRIMARY KEY, user_id TEXT, text TEXT)"))
+    await session.execute(text("INSERT INTO ai_memories VALUES ('m1', :u, 'likes rice'), ('m2', 'other', 'x')"), {"u": dev_user.id})
     await session.commit()
 
     resp = await client.post("/api/v1/account/closure", json={"confirm": "CLOSE"})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["status"] == "closed"
-    erased = body["erased"]
-    for surface in (
-        "sessions",
-        "notifications",
-        "email_drafts",
-        "connected_services",
-        "service_credentials",
-        "approvals",
-        "automation_runs",
-        "task_steps",
-        "research_sources",
-        "artifacts",
-        "artifact_files",
-        "wallets",
-        "wallet_transactions",
-        "telegram_accounts",
-    ):
-        assert surface in erased, f"closure did not report erasing {surface}"
-    assert erased["artifact_files"] == 1
-    assert not storage.exists(key)  # file actually removed
-    assert body["anonymized"]["tasks_content_scrubbed"] == 1
-    assert body["anonymized"]["scheduled_jobs_cancelled"] == 1
-    assert "xp_ledger_entries" in body["retained"]
+    assert body["erased"]["ai_memories"] == 1
     assert any("recovery phrase" in d for d in body["disclosures"])
 
-    # database state after closure
-    user_rows = (
-        (await session.execute(select(TelegramAccount))).scalars().all()
-    )
-    assert user_rows == []  # identity linkage gone
-    task = (await session.execute(select(Task))).scalars().one()
-    assert task.objective == ERASED_ON_CLOSURE
-    assert task.deliverable is None
-    job = (await session.execute(select(ScheduledJob))).scalars().one()
-    assert job.status == "cancelled"
-    assert job.task_template == {"objective": ERASED_ON_CLOSURE}
-    assert job.next_run_at is None
-    assert (await session.execute(select(Session))).scalars().all() == []
-    assert (await session.execute(select(Notification))).scalars().all() == []
-    assert (await session.execute(select(EmailDraft))).scalars().all() == []
-    assert (await session.execute(select(ConnectedService))).scalars().all() == []
-    assert (await session.execute(select(ServiceCredential))).scalars().all() == []
-    assert (await session.execute(select(Wallet))).scalars().all() == []
-    assert (await session.execute(select(WalletTransaction))).scalars().all() == []
-    assert (await session.execute(select(Artifact))).scalars().all() == []
-    # structural evidence survives
-    ledger_count_after = len(
-        (await session.execute(select(XpLedgerEntry))).scalars().all()
-    )
-    assert ledger_count_after == ledger_count_before
-    assert (await session.execute(select(TaskEvent))).scalars().all() != []
-    closed_audit = (
-        await session.execute(
-            select(AuditEvent).where(AuditEvent.event_type == "account.closed")
-        )
+    for model in (TelegramAccount, WalletHandle, PriceAlert, ApiKey, WebhookEndpoint, Notification, Session):
+        assert (await session.execute(select(model))).scalars().all() == [], model.__name__
+    left = (await session.execute(text("SELECT user_id FROM ai_memories"))).scalars().all()
+    assert left == ["other"]
+    audit = (
+        await session.execute(select(AuditEvent).where(AuditEvent.event_type == "account.closed"))
     ).scalar_one()
-    assert closed_audit.metadata_redacted["erased"] == erased
+    assert audit.metadata_redacted["erased"] == body["erased"]
 
 
 @pytest.mark.asyncio

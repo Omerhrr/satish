@@ -1,4 +1,4 @@
-"""TK FastAPI application entrypoint.
+"""Satish API entrypoint.
 
 Run: uvicorn app.main:app --host 0.0.0.0 --port 8001
 """
@@ -35,9 +35,8 @@ def create_app() -> FastAPI:
         title="Satish API",
         version=VERSION,
         description=(
-            "Bitcoin-native Telegram AI workforce platform. "
-            "Telegram is an interface, not a private-key vault; the agent never "
-            "receives seed phrases or unrestricted signing authority."
+            "Satish: a self-custodial Bitcoin and Lightning wallet with payments "
+            "any app can use. The server never holds users' keys."
         ),
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
@@ -69,7 +68,7 @@ def create_app() -> FastAPI:
         response.headers[settings.request_id_header] = rid
         return response
 
-    # abuse controls (phase 10, backend configurable since KL-09 closure):
+    # abuse controls:
     # token buckets per route class; redis shares them across workers.
     # Middleware reads app.state (not this closure) so the backend instance
     # stays swappable in one place.
@@ -116,7 +115,7 @@ def create_app() -> FastAPI:
 
     @app.get("/healthz", tags=["health"])
     async def healthz() -> dict[str, str]:
-        return {"status": "ok", "service": "xp-api", "version": VERSION, "env": settings.env}
+        return {"status": "ok", "service": "satish-api", "version": VERSION, "env": settings.env}
 
     app.include_router(api_router, prefix="/api/v1")
     from app.api.demo_shop import router as demo_shop_router
@@ -136,24 +135,21 @@ def create_app() -> FastAPI:
         if settings.tk_ln_mnemonic:
             import asyncio
 
-            from app.services import tk_lightning
+            from app.services import dev_lightning
 
-            async def _tk_lightning_loop() -> None:
+            async def _lightning_loop() -> None:
                 from xp_core.db import get_session_factory
 
                 while True:
                     try:
                         async with get_session_factory()() as s:
-                            await tk_lightning.sweep(s, settings)
-                        from app.services import dev_lightning
-
-                        async with get_session_factory()() as s:
                             await dev_lightning.sweep(s, settings)
                     except Exception as exc:  # keep watching; log and retry
-                        log.warning("tk_lightning_sweep_failed", error=type(exc).__name__, detail=str(exc)[:200])
+                        log.warning("lightning_sweep_failed", error=type(exc).__name__, detail=str(exc)[:200])
                     await asyncio.sleep(15)
 
-            app.state.tk_ln_task = asyncio.create_task(_tk_lightning_loop())
+            # Developer Lightning payments: see them paid, then forward them.
+            app.state.lightning_task = asyncio.create_task(_lightning_loop())
 
     return app
 

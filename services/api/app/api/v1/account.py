@@ -1,12 +1,9 @@
-"""Account self-service (KL-10): data export + ledger-aware closure.
+"""Account self-service: data export and closure.
 
 Export returns the caller's data as a downloadable JSON document; secrets
-(token hashes, credential ciphertexts) are never included and their absence
-is disclosed in the document itself. Closure refuses with precise reasons
-while anything is in flight, requires a clean reconciliation, then erases
-user content, anonymizes identity, and keeps the immutable money/evidence
-trail - the full contract is xp_core.services.closure and
-docs/privacy.md.
+are never included and the document says so. Closure erases the user's
+data and unlinks their identity (full contract: xp_core.services.closure
+and docs/privacy.md).
 """
 
 from __future__ import annotations
@@ -25,7 +22,7 @@ router = APIRouter(prefix="/account", tags=["account"])
 async def export_my_data(user: CurrentUser, session: DbSession) -> Response:
     """Download everything the system stores about the caller."""
     document = await export_user_data(session, user)
-    filename = f"xp-account-export-{user.id}.json"
+    filename = f"satish-account-export-{user.id}.json"
     return JSONResponse(
         content=document,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
@@ -39,7 +36,7 @@ async def close_my_account(
     session: DbSession,
     settings: SettingsDep,
 ) -> AccountClosureOut:
-    """Permanent, ledger-aware self-serve closure (requires confirm=CLOSE)."""
+    """Permanent self-serve closure (requires confirm=CLOSE)."""
     if user.status == "closed":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="account is already closed"

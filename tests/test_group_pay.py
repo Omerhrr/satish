@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from xp_core.config import get_settings
-from xp_core.models.entities import TelegramAccount, User, WalletHandle
-
 from app.api.v1.device_link import bot_key
 from app.api.v1.group_pay import card_text, parse_amount
-from tests.test_agent_runtime import client  # noqa: F401
+from xp_core.config import get_settings
+from xp_core.models.entities import TelegramAccount, User, WalletHandle
 
 
 def test_parse_amounts():

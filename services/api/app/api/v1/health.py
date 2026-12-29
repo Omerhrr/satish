@@ -1,4 +1,4 @@
-"""Health and capabilities endpoints (Phase 1 acceptance: health checks work)."""
+"""Health and capabilities endpoints."""
 
 from __future__ import annotations
 
@@ -33,13 +33,13 @@ async def health(session: DbSession) -> HealthOut:
             name="queue", status="not_configured", detail="inline dev execution (no redis)"
         )
     )
-    agent = (
-        ComponentStatus(name="agent_runtime", status="ok", detail=settings.deepseek_base_url)
-        if settings.deepseek_api_key
+    lightning = (
+        ComponentStatus(name="lightning", status="ok", detail=settings.tk_lightning_network)
+        if settings.tk_ln_mnemonic
         else ComponentStatus(
-            name="agent_runtime",
+            name="lightning",
             status="not_configured",
-            detail="DEEPSEEK_API_KEY not set; adapter runs in deterministic stub mode",
+            detail="no operator wallet: developer payment requests are Bitcoin only",
         )
     )
     overall = "ok" if db.status == "ok" else "degraded"
@@ -49,21 +49,15 @@ async def health(session: DbSession) -> HealthOut:
         version=VERSION,
         database=db,
         queue=queue,
-        agent_runtime=agent,
-        dsh_revision=settings.dsh_revision,
+        lightning=lightning,
     )
 
 
 @router.get("/capabilities", response_model=CapabilitiesOut)
 async def capabilities() -> CapabilitiesOut:
-    """Honest capability surface - what is real today vs. pending spikes."""
+    """What the server does, stated plainly."""
     return CapabilitiesOut(
         wallets="self-custodial, on the user's device (BIP84); the server holds no wallet keys",
-        lightning="pending_implementation_poc (phase 3+)",
-        agent_runtime="adapter scaffolded; DSH revision unpinned (phase 0 spike)",
-        notes=[
-            "Wallet and Lightning adapters are replaceable protocols by design.",
-            "No private key or seed material ever passes through this API.",
-            "TK is an internal usage credit; it is not Bitcoin and not a token.",
-        ],
+        lightning="on the user's device (Breez SDK, Spark); the server only runs the operator wallet for developer payments",
+        notes=["No private key or seed material ever passes through this API."],
     )

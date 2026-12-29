@@ -458,8 +458,8 @@ export async function scanAddresses(
     gapScan(0, 0, -1, GAP_LIMIT),
     gapScan(1, 0, -1, CHANGE_GAP),
     gapScan(0, POOL_START, extra && extra.to >= POOL_START ? extra.to : POOL_START - 1, opts.poolGap ?? GAP_LIMIT),
-    // TK income: when this wallet is set as the Satish owner's payout wallet,
-    // the server hands out 0/5000+ to people buying TK. Cheap for everyone else
+    // 0/5000+: addresses older Satish servers handed out when this wallet was
+    // the operator's TK payout wallet. Still scanned so that money always shows. Cheap for everyone else
     // (one batch of 5 empty addresses).
     gapScan(0, TK_START, TK_START - 1, Math.min(opts.poolGap ?? 5, 20)),
   ]);
@@ -493,7 +493,7 @@ export async function quickScan(
   ahead(1, lastUsed(1, false) + 1, 1); // next change address
   const poolFrom = lastUsed(0, true) + 1;
   ahead(0, poolFrom, Math.max(2, poolTo - poolFrom + 1)); // @username addresses handed out so far
-  ahead(0, lastUsedIn(0, "tk") + 1, 2); // TK income addresses (owner's payout wallet only)
+  ahead(0, lastUsedIn(0, "tk") + 1, 2); // old TK payout addresses (operator's wallet only)
   const looked = await Promise.all(
     [...want.values()].map(async (w) => {
       const address = addressAt(xpub, net, w.change, w.index);
@@ -990,7 +990,7 @@ function randomId(): string {
  */
 
 export const IDENTITY_CHAIN = 7;
-export const TK_START = 5000; // TK purchase addresses (owner's payout wallet), see xp_core onchain.TK_START
+export const TK_START = 5000; // where older Satish servers put TK purchase addresses (operator's wallet); still scanned
 export const POOL_START = 1000; // username addresses live at 0/1000+, away from the Receive screen's 0/0..
 
 export function identityFromPhrase(phrase: string, net: NetworkInfo): { privHex: string; pubHex: string } {

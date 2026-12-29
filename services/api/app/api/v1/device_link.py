@@ -25,7 +25,11 @@ from xp_core.config import get_settings
 from xp_core.logging import get_logger
 from xp_core.models.entities import DeviceLink
 from xp_core.schemas.api import SessionOut, UserOut
-from xp_core.services.security import TelegramIdentity, create_session, get_or_create_user_from_telegram
+from xp_core.services.security import (
+    TelegramIdentity,
+    create_session,
+    get_or_create_user_from_telegram,
+)
 
 from app.deps import DbSession
 
@@ -103,9 +107,6 @@ async def confirm(payload: LinkConfirmIn, session: DbSession, x_bot_key: str = H
             auth_date=int(datetime.now(UTC).timestamp()),
         ),
     )
-    from xp_core.services import ledger
-
-    await ledger.grant_welcome(session, user_id=user.id, amount=s.tk_welcome_bonus)
     row.user_id = user.id
     row.linked_at = now
     await session.commit()

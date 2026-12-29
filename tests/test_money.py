@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
+from app.api.v1.money import sweep_price_alerts
 from sqlalchemy import select
 from xp_core.models.entities import Notification
 from xp_core.services.relay import render_notification_text
-
-from app.api.v1.money import sweep_price_alerts
-from tests.test_agent_runtime import client  # noqa: F401
 
 
 async def test_price_alert_fires_once(client, session):

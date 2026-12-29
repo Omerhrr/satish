@@ -19,15 +19,12 @@ Output: `apps/extension/dist/` and `apps/extension/satish-extension.zip`.
 
 ## What it does
 
-- The wallet (Bitcoin + Lightning), plus Satish AI, the first app built on Satish payments. Same account and TK as on Telegram.
-  The wallet stays on each device: restore it with your 12 words.
-- Right-click a page: "Ask Satish AI about this page". Right-click selected
-  text: "Ask Satish AI about ...".
+- The wallet (Bitcoin + Lightning), with the same account and @username as
+  on Telegram. The wallet stays on each device: restore it with your 12 words.
 - Right-click a `lightning:` or `bitcoin:` link, or a selected invoice or
   address: "Pay with Satish".
 
 ## Permissions
 
-`sidePanel`, `contextMenus`, `storage`, `activeTab`, `scripting` and the
-Satish API. No content scripts: a page is read only when you choose
-"Ask Satish AI about this page" on it.
+`sidePanel`, `contextMenus`, `storage` and the Satish API. No content
+scripts, and the extension never reads the pages you visit.

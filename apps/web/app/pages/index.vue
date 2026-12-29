@@ -441,7 +441,7 @@
         <h3 class="group">{{ t("set.language") }}</h3>
         <section class="card list">
           <label class="item">
-            <div><b>{{ t("set.languageRow") }}</b><span>Satish AI answers in this language too.</span></div>
+            <div><b>{{ t("set.languageRow") }}</b></div>
             <select class="pick" :value="lang" aria-label="Language" @change="setLang(($event.target as HTMLSelectElement).value as any)">
               <option v-for="l in LANGUAGES" :key="l.code" :value="l.code">{{ l.name }}</option>
             </select>
@@ -1269,7 +1269,7 @@ const lockOn = ref(false);
 const locked = ref(false);
 try {
   lockOn.value = localStorage.getItem(lockKey()) === "1";
-  // One login per session: coming back to the wallet from Satish AI etc. must not ask again.
+  // One login per session: coming back to the wallet from another screen must not ask again.
   locked.value = lockOn.value && !!w.state.stored && !w.state.unlocked;
 } catch {
   /* storage blocked: no lock */

@@ -1,7 +1,7 @@
 [project]
 name = "xp-api"
 version = "0.1.0"
-description = "XP FastAPI application (services/api)"
+description = "Satish API (FastAPI)"
 requires-python = ">=3.11"
 dependencies = [
     "xp-core",
@@ -10,7 +10,7 @@ dependencies = [
     "orjson>=3.10",
     "redis>=5.2",
     "alembic>=1.14",
-    "breez-sdk-spark>=0.27.2",  # operator Lightning wallet for TK purchases
+    "breez-sdk-spark>=0.27.2",  # operator Lightning wallet for developer payments
 ]
 
 [build-system]

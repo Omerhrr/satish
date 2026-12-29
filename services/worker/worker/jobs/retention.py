@@ -1,8 +1,8 @@
-"""Retention sweep job (phase 10: privacy and retention policy enforcement).
+"""Retention sweep job (privacy and retention policy).
 
 Worker cron wrapper around xp_core.jobs.retention.retention_sweep. Runs
 daily; deletes only within the configured windows and never touches the
-money trail or audit surfaces (see the module docstring there).
+audit trail (see the module docstring there).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ log = get_logger(__name__)
 
 
 async def run_retention_sweep_job(ctx: dict[str, Any]) -> dict[str, Any]:
-    """arq job: apply the privacy/retention windows (phase 10)."""
+    """arq job: apply the privacy and retention windows."""
     setup_logging(get_settings().log_level)
     from xp_core.db import get_session_factory
     from xp_core.jobs.retention import retention_sweep

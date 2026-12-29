@@ -53,7 +53,6 @@ async def test_endpoint_503_without_any_price(monkeypatch, session, dev_user):
 
 async def test_rates_cover_every_currency():
     import httpx
-
     from app.api.v1 import price
 
     def handler(request: httpx.Request) -> httpx.Response:

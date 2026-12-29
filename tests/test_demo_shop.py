@@ -63,9 +63,8 @@ async def test_demo_shop_checkout_and_order(session, dev_user, monkeypatch):
 def test_pass_expires():
     import time
 
-    from fastapi import HTTPException
-
     from app.api.demo_shop import make_pass, read_pass
+    from fastapi import HTTPException
 
     assert read_pass(make_pass("u1", "testnet"))["u"] == "u1"
     try:

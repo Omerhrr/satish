@@ -26,7 +26,6 @@ In development, dev mode signs you in without Telegram, and background jobs run 
 make test                         # server tests (pytest)
 cd apps/web && bun test tests     # wallet tests
 make lint                         # code style (ruff)
-make demo                         # a quick end-to-end run of the server, no outside services
 ```
 
 ## Building
@@ -49,8 +48,7 @@ Server settings are environment variables with the `XP_` prefix (kept from the p
 | `XP_DATABASE_URL` | SQLite | or `postgresql+asyncpg://...` |
 | `XP_REDIS_URL` | unset | turns on the background workers |
 | `XP_TELEGRAM_BOT_TOKEN` | unset | real Telegram sign-in and the bot |
-| `XP_DEEPSEEK_API_KEY` | unset | real Satish AI answers |
-| `XP_TK_WALLET_MNEMONIC` | unset | the operator wallet that receives TK and developer Lightning payments |
+| `XP_TK_WALLET_MNEMONIC` | unset | the operator wallet that receives developer Lightning payments and forwards them |
 
 The app's settings start with `NUXT_PUBLIC_` (network, Breez key, API address, Esplora server).
 
@@ -63,7 +61,9 @@ cd services/api
 ../../.venv/bin/alembic downgrade -1 && ../../.venv/bin/alembic upgrade head   # check it undoes cleanly
 ```
 
-Amounts are whole sats and whole TK, never decimals. Times are stored in UTC.
+Amounts are whole sats, never decimals. Times are stored in UTC.
+
+Older databases still hold tables from the removed Satish AI feature (tasks, TK ledger and so on). They have no models, so `--autogenerate` will offer to drop them: delete those lines from the generated migration unless you mean to drop that data.
 
 ## Testing the wallet by hand
 
@@ -76,7 +76,6 @@ Amounts are whole sats and whole TK, never decimals. Times are stored in UTC.
 | Problem | Fix |
 |---|---|
 | `unable to open database file` | use an absolute SQLite path: `sqlite+aiosqlite:////full/path/xp.db` |
-| PDF errors | install Pango: `apt install libpango-1.0-0 libpangoft2-1.0-0` |
 | The bot stops straight away | set `XP_TELEGRAM_BOT_TOKEN` |
 | Jobs never run | set `XP_REDIS_URL` and run the workers, or leave it unset in dev |
 | The extension won't load | rebuild it; Chrome refuses files whose names start with `_`, and the build checks for that |

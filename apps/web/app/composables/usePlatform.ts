@@ -6,7 +6,7 @@
 export type Platform = "telegram" | "extension";
 
 /** Background/context-menu requests handed to the app (extension only). */
-export type PendingAction = { type: "ask"; text: string; at: number } | { type: "pay"; uri: string; at: number };
+export type PendingAction = { type: "pay"; uri: string; at: number };
 
 const PENDING_KEY = "satish_pending";
 

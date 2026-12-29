@@ -1,4 +1,4 @@
-"""KL-11 closure tests: operator identity in front of /ops/*.
+"""Operator identity in front of /ops/*.
 
 Covers the honest decision table of app.deps.require_operator:
 - Credential configured: REQUIRED everywhere (dev included), constant-time
@@ -16,9 +16,8 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from xp_core.config import get_settings
-from xp_core.models.entities import AuditEvent, User
+from xp_core.models.entities import AuditEvent
 from xp_core.services.ratelimit import IdentityCache
-from xp_core.services.security import create_session
 
 OPERATOR_TOKEN = "ops-operator-secret-token-0193"
 
@@ -63,9 +62,6 @@ async def test_nondev_without_credential_refused_dark(session, client, monkeypat
     monkeypatch.setattr(settings, "ops_operator_token", None)
     for method, path in (
         ("GET", "/api/v1/ops/observability"),
-        ("GET", "/api/v1/ops/reconciliation/alerts"),
-        ("POST", "/api/v1/ops/reconciliation/alerts/nonexistent/ack"),
-        ("POST", "/api/v1/ops/reconciliation/alerts/nonexistent/resolve"),
     ):
         resp = await client.request(method, path)
         assert resp.status_code == 503
@@ -151,7 +147,7 @@ async def test_correct_credential_via_dedicated_header(session, client, monkeypa
     monkeypatch.setattr(settings, "dev_mode", False)
     monkeypatch.setattr(settings, "ops_operator_token", OPERATOR_TOKEN)
     resp = await client.get(
-        "/api/v1/ops/reconciliation/alerts",
+        "/api/v1/ops/observability",
         headers={"X-Operator-Token": OPERATOR_TOKEN},
     )
     assert resp.status_code == 200
@@ -170,27 +166,6 @@ async def test_operator_credential_cannot_touch_user_endpoints(
         "/api/v1/auth/sessions", headers={"X-Operator-Token": OPERATOR_TOKEN}
     )
     assert resp.status_code == 401  # user auth wall untouched by the ops key
-
-
-async def test_dev_grant_still_dev_only_even_with_operator_credential(
-    session, client, monkeypatch
-):
-    """Fabrication walls stay up: an operator can run the ops queue, never
-    mint XP balances outside dev."""
-    settings = get_settings()
-    monkeypatch.setattr(settings, "dev_mode", False)
-    monkeypatch.setattr(settings, "ops_operator_token", OPERATOR_TOKEN)
-    user = User(display_name="Wall Probe")
-    session.add(user)
-    await session.flush()
-    token, _row = await create_session(session, user.id)
-    resp = await client.post(
-        "/api/v1/xp/dev/grant",
-        json={"amount_xp": 100, "reason": "operator probe"},
-        headers={"Authorization": f"Bearer {token}", "X-Operator-Token": OPERATOR_TOKEN},
-    )
-    assert resp.status_code == 403
-    assert "dev grants are disabled" in resp.json()["detail"]
 
 
 def test_dev_mode_refused_in_prod_and_off_by_default(monkeypatch):

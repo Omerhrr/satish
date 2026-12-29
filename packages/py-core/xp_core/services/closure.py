@@ -1,34 +1,20 @@
-"""Self-serve account export + closure (KL-10).
+"""Self-serve account export and closure.
 
-Two operations with an explicit, honest contract:
+``export_user_data`` returns one JSON document with everything the server
+keeps about a user. Secrets (session and API key hashes, webhook signing
+secrets) are never exported, and the document says so.
 
-``export_user_data`` - one JSON document with every surface the user owns.
-Secret material (session token hashes, Fernet credential ciphertexts) is
-NEVER exported - the response discloses that.
+``close_account``:
+1. refuses, with the reasons, while a developer Lightning payment is still
+   being forwarded to the user (money owed to them is never dropped);
+2. hard-deletes the user's content and sign-ins (usernames, payment
+   requests, alerts, goals, API keys, webhooks, notifications, devices);
+3. deletes rows left over from features that no longer exist (Satish AI);
+4. unlinks Telegram, drops the display name and marks the user closed. The
+   user row stays only as an anchor for the audit trail.
 
-``close_account`` - the documented ledger-aware erasure flow:
-1. preconditions are checked first and closure REFUSES with precise reasons
-   while anything is in flight (running tasks, pending approvals, money in
-   motion, nonzero TK balance - there is no fabricated "forfeit" ledger
-   entry; balance must reach zero through real economic events);
-2. reconciliation must be clean (balance == sum of ledger entries) before
-   any erasure - the documented "reconcile the immutable ledger before
-   anonymizing identity rows" rule;
-3. user content is hard-deleted (sessions, notifications, drafts,
-   credentials, connections, approvals, run history, provenance, task
-   steps, artifact rows + files, wallet server state);
-4. identity rows are anonymized (telegram linkage deleted, display name
-   dropped, status=closed) while the user row itself stays as the FK anchor
-   for the permanent money/evidence trail;
-5. content-bearing fields of structural rows are scrubbed in place (task
-   objectives, job templates) so append-only evidence (task_events, ledger,
-   payment intents, audit events) stays intact and resolvable.
-
-PRESERVED_SURFACES governs the automatic retention sweep; closure is an
-explicit authenticated user action and may delete sweep-preserved
-user-content surfaces (artifacts, research_sources) - but NEVER the money
-and evidence trail (xp_ledger_entries, payment_intents, xp_accounts,
-task_events, audit_events).
+Closing an account never touches the user's money: their wallet lives on
+their device and their 12 words still control it.
 """
 
 from __future__ import annotations
@@ -36,304 +22,118 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, inspect, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from xp_core.jobs.reconciliation import reconcile_all
 from xp_core.logging import get_logger
 from xp_core.models.entities import (
-    Approval,
-    Artifact,
+    ApiKey,
     AuditEvent,
-    AutomationRun,
-    ConnectedService,
-    EmailDraft,
+    DeviceLink,
+    GroupPayment,
     HandleAddress,
     Notification,
-    PaymentIntent,
     PaymentRequest,
-    ResearchSource,
-    ScheduledJob,
-    ServiceCredential,
+    PriceAlert,
+    SavingsGoal,
     Session,
-    Task,
-    TaskEvent,
-    TaskStep,
     TelegramAccount,
     User,
-    Wallet,
-    WalletAddress,
     WalletAlertSetting,
     WalletHandle,
-    WalletTransaction,
     WatchedAddress,
-    XpAccount,
-    XpLedgerEntry,
+    WebhookDelivery,
+    WebhookEndpoint,
 )
-from xp_core.services.storage import LocalStorage
 
 log = get_logger(__name__)
 
-ERASED_ON_CLOSURE = "[erased on account closure]"
-
-RETAINED_SURFACES = [
-    "xp_ledger_entries",
-    "payment_intents",
-    "xp_accounts",
-    "task_events",
-    "audit_events",
-]
+RETAINED_SURFACES = ["audit_events"]
 
 CLOSURE_DISCLOSURES = [
-    "Your TK ledger entries, payment intents, TK account, task events, and "
-    "audit events are retained: they are the immutable money and evidence "
-    "trail, and they no longer contain your identity.",
-    "Task and automation-job rows are kept as structural anchors with their "
-    "content fields scrubbed, so retained evidence stays resolvable.",
-    "Self-custody notice: erasing server-side wallet state does not move or "
-    "affect your bitcoin - your recovery phrase remains the only control "
-    "over your funds.",
+    "Audit events are kept as the security trail; they no longer carry your name.",
+    "Your bitcoin is not affected: your wallet lives on your device and your "
+    "recovery phrase remains the only control over your funds.",
     "This action is permanent; the account cannot be restored.",
+]
+
+# Tables from removed features (Satish AI, TK credits). They may still exist
+# in older databases; a closing user's rows in them are deleted too.
+LEGACY_USER_TABLES = [
+    "ai_memories",
+    "chat_turns",
+    "email_drafts",
+    "approvals",
+    "automation_runs",
+    "scheduled_jobs",
+    "artifacts",
+    "connected_services",
 ]
 
 
 class ClosureBlocked(Exception):
-    """Closure preconditions unmet; carries precise, honest reasons."""
+    """Closure preconditions unmet; carries precise reasons."""
 
     def __init__(self, reasons: list[str]):
         self.reasons = reasons
         super().__init__("; ".join(reasons))
 
 
-async def _count(session: AsyncSession, model: Any, *where: Any) -> int:
-    stmt = select(func.count()).select_from(model)
-    if where:
-        stmt = stmt.where(*where)
-    return int((await session.execute(stmt)).scalar_one())
+def _dump(rows: list[Any], skip: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+    out = []
+    for row in rows:
+        item = {c.name: getattr(row, c.name) for c in row.__table__.columns if c.name not in skip}
+        for key, value in item.items():
+            if isinstance(value, datetime):
+                item[key] = value.isoformat()
+        out.append(item)
+    return out
+
+
+async def _rows(session: AsyncSession, model: Any, *where: Any) -> list[Any]:
+    return list((await session.execute(select(model).where(*where))).scalars().all())
 
 
 async def export_user_data(session: AsyncSession, user: User) -> dict[str, Any]:
     """Full JSON export of the caller's data; secrets are never included."""
-    user_id = user.id
-    wallets = (
-        (await session.execute(select(Wallet).where(Wallet.user_id == user_id)))
-        .scalars()
-        .all()
-    )
-    wallet_ids = [w.id for w in wallets]
-    transactions: list[WalletTransaction] = []
-    if wallet_ids:
-        transactions = (
-            (
-                await session.execute(
-                    select(WalletTransaction).where(
-                        WalletTransaction.wallet_id.in_(wallet_ids)
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-    tasks = (
-        (await session.execute(select(Task).where(Task.user_id == user_id)))
-        .scalars()
-        .all()
-    )
-    task_ids = [t.id for t in tasks]
-
-    def _dump(rows: list[Any], skip: set[str] = frozenset()) -> list[dict[str, Any]]:
-        out = []
-        for row in rows:
-            item = {
-                c.name: getattr(row, c.name)
-                for c in row.__table__.columns
-                if c.name not in skip
-            }
-            for key, value in item.items():
-                if isinstance(value, datetime):
-                    item[key] = value.isoformat()
-            out.append(item)
-        return out
-
+    uid = user.id
+    endpoints = await _rows(session, WebhookEndpoint, WebhookEndpoint.user_id == uid)
+    endpoint_ids = [e.id for e in endpoints]
+    no_user = frozenset({"user_id"})
     sections: dict[str, Any] = {
-        "profile": _dump([user], skip={"id"}),
-        "telegram_accounts": _dump(
-            (
-                await session.execute(
-                    select(TelegramAccount).where(TelegramAccount.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
+        "profile": _dump([user], skip=frozenset({"id"})),
+        "telegram_accounts": _dump(await _rows(session, TelegramAccount, TelegramAccount.user_id == uid), no_user),
+        "sessions": _dump(await _rows(session, Session, Session.user_id == uid), frozenset({"user_id", "token_hash"})),
+        "usernames": _dump(await _rows(session, WalletHandle, WalletHandle.user_id == uid), no_user),
+        "username_addresses": _dump(await _rows(session, HandleAddress, HandleAddress.user_id == uid), no_user),
+        "payment_requests": _dump(await _rows(session, PaymentRequest, PaymentRequest.user_id == uid), no_user),
+        "group_payments_created": _dump(await _rows(session, GroupPayment, GroupPayment.creator_user_id == uid)),
+        "price_alerts": _dump(await _rows(session, PriceAlert, PriceAlert.user_id == uid), no_user),
+        "savings_goals": _dump(await _rows(session, SavingsGoal, SavingsGoal.user_id == uid), no_user),
+        "wallet_alert_settings": _dump(await _rows(session, WalletAlertSetting, WalletAlertSetting.user_id == uid), no_user),
+        "watched_addresses": _dump(await _rows(session, WatchedAddress, WatchedAddress.user_id == uid), no_user),
+        "api_keys": _dump(await _rows(session, ApiKey, ApiKey.user_id == uid), frozenset({"user_id", "key_hash"})),
+        "webhook_endpoints": _dump(endpoints, frozenset({"user_id", "secret"})),
+        "webhook_deliveries": _dump(
+            await _rows(session, WebhookDelivery, WebhookDelivery.endpoint_id.in_(endpoint_ids)) if endpoint_ids else []
         ),
-        "sessions": _dump(
-            (
-                await session.execute(select(Session).where(Session.user_id == user_id))
-            )
-            .scalars()
-            .all(),
-            skip={"user_id", "token_hash"},
-        ),
-        "wallets": _dump(wallets, skip={"user_id"}),
-        "wallet_addresses": _dump(
-            (
-                await session.execute(
-                    select(WalletAddress).where(WalletAddress.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "wallet_transactions": _dump(transactions),
-        "payment_intents": _dump(
-            (
-                await session.execute(
-                    select(PaymentIntent).where(PaymentIntent.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "xp_account": _dump(
-            (
-                await session.execute(
-                    select(XpAccount).where(XpAccount.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "xp_ledger_entries": _dump(
-            (
-                await session.execute(
-                    select(XpLedgerEntry).where(XpLedgerEntry.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "tasks": _dump(tasks, skip={"user_id"}),
-        "approvals": _dump(
-            (
-                await session.execute(
-                    select(Approval).where(Approval.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "artifacts": _dump(
-            (
-                await session.execute(
-                    select(Artifact).where(Artifact.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "scheduled_jobs": _dump(
-            (
-                await session.execute(
-                    select(ScheduledJob).where(ScheduledJob.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "automation_runs": _dump(
-            (
-                await session.execute(
-                    select(AutomationRun).where(AutomationRun.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "notifications": _dump(
-            (
-                await session.execute(
-                    select(Notification).where(Notification.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "connected_services": _dump(
-            (
-                await session.execute(
-                    select(ConnectedService).where(ConnectedService.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
-        "email_drafts": _dump(
-            (
-                await session.execute(
-                    select(EmailDraft).where(EmailDraft.user_id == user_id)
-                )
-            )
-            .scalars()
-            .all(),
-            skip={"user_id"},
-        ),
+        "notifications": _dump(await _rows(session, Notification, Notification.user_id == uid), no_user),
     }
-
-    if task_ids:
-        sections["task_steps"] = _dump(
-            (
-                await session.execute(
-                    select(TaskStep).where(TaskStep.task_id.in_(task_ids))
-                )
-            )
-            .scalars()
-            .all()
-        )
-        sections["task_events"] = _dump(
-            (
-                await session.execute(
-                    select(TaskEvent).where(TaskEvent.task_id.in_(task_ids))
-                )
-            )
-            .scalars()
-            .all()
-        )
-        sections["research_sources"] = _dump(
-            (
-                await session.execute(
-                    select(ResearchSource).where(ResearchSource.task_id.in_(task_ids))
-                )
-            )
-            .scalars()
-            .all()
-        )
-    else:
-        sections["task_steps"] = []
-        sections["task_events"] = []
-        sections["research_sources"] = []
-
     return {
         "generated_at": datetime.now(UTC).isoformat(),
-        "user_id": user_id,
+        "user_id": uid,
         "sections": sections,
         "disclosures": [
-            "Session token hashes are authentication material and are not exported.",
-            "Connected-service credentials are encrypted at rest and their "
-            "ciphertext is never exported.",
+            "Session and API key hashes and webhook signing secrets are not exported.",
+            "Your wallet, balances, contacts and notes are on your device, not on the server.",
             "This export reflects the database at generation time.",
         ],
     }
+
+
+async def _existing_tables(session: AsyncSession) -> set[str]:
+    conn = await session.connection()
+    return set(await conn.run_sync(lambda c: inspect(c).get_table_names()))
 
 
 async def close_account(
@@ -343,176 +143,92 @@ async def close_account(
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Ledger-aware self-serve closure. Raises ClosureBlocked when unclean."""
+    """Self-serve closure. Raises ClosureBlocked when something is still in flight."""
     now = now or datetime.now(UTC)
-    user_id = user.id
+    uid = user.id
 
     reasons: list[str] = []
-    running_tasks = await _count(session, Task, Task.user_id == user_id, Task.status == "running")
-    if running_tasks:
-        reasons.append(
-            f"{running_tasks} task(s) still running - wait for them to finish or cancel them"
-        )
-    pending_approvals = await _count(
-        session, Approval, Approval.user_id == user_id, Approval.status == "pending"
-    )
-    if pending_approvals:
-        reasons.append(
-            f"{pending_approvals} approval(s) pending a decision - resolve or let them expire"
-        )
-    money_in_motion = await _count(
-        session,
-        PaymentIntent,
-        PaymentIntent.user_id == user_id,
-        PaymentIntent.status.in_(
-            ["created", "pending", "prepared", "authorized", "in_flight"]
-        ),
-    )
-    if money_in_motion:
-        reasons.append(
-            f"{money_in_motion} payment intent(s) still open - let them settle or expire first"
-        )
-    balance = (
+    forwarding = (
         await session.execute(
-            select(XpAccount.balance).where(XpAccount.user_id == user_id)
+            select(func.count()).select_from(PaymentRequest).where(
+                PaymentRequest.user_id == uid, PaymentRequest.forward_status == "pending"
+            )
         )
-    ).scalar_one_or_none()
-    if balance is not None and balance > 0:
+    ).scalar_one()
+    if forwarding:
         reasons.append(
-            f"TK balance is {balance} - spend it down first; closure never "
-            "fabricates a forfeit entry, and operator-assisted refund is the "
-            "honest path for the remainder"
+            f"{forwarding} Lightning payment(s) are still being passed on to you - try again in a minute"
         )
     if user.status == "closed":
         reasons.append("account is already closed")
     if reasons:
         raise ClosureBlocked(reasons)
 
-    report = await reconcile_all(session)
-    if not report.get("ok") or report.get("discrepancies"):
-        raise ClosureBlocked(
-            [
-                "ledger reconciliation is not clean - closure requires "
-                "balance == sum(ledger entries) before any erasure"
-            ]
-        )
-
     erased: dict[str, int] = {}
-    anonymized: dict[str, int] = {}
 
-    wallet_ids = (
-        await session.execute(select(Wallet.id).where(Wallet.user_id == user_id))
-    ).scalars().all()
-    artifact_keys = (
-        await session.execute(
-            select(Artifact.object_key).where(Artifact.user_id == user_id)
-        )
-    ).scalars().all()
-    task_ids = (
-        await session.execute(select(Task.id).where(Task.user_id == user_id))
-    ).scalars().all()
-    connection_ids = (
-        await session.execute(
-            select(ConnectedService.id).where(ConnectedService.user_id == user_id)
-        )
-    ).scalars().all()
-
-    async def _erase(model: Any, *where: Any) -> int:
+    async def _erase(name: str, model: Any, *where: Any) -> None:
         result = await session.execute(delete(model).where(*where))
-        return int(result.rowcount or 0)
+        erased[name] = int(result.rowcount or 0)
 
-    # user content and auth surfaces - hard delete
-    erased["sessions"] = await _erase(Session, Session.user_id == user_id)
-    erased["notifications"] = await _erase(Notification, Notification.user_id == user_id)
-    erased["email_drafts"] = await _erase(EmailDraft, EmailDraft.user_id == user_id)
-    if connection_ids:
-        erased["service_credentials"] = await _erase(
-            ServiceCredential, ServiceCredential.connection_id.in_(connection_ids)
-        )
-    erased["connected_services"] = await _erase(
-        ConnectedService, ConnectedService.user_id == user_id
+    endpoint_ids = list(
+        (await session.execute(select(WebhookEndpoint.id).where(WebhookEndpoint.user_id == uid))).scalars().all()
     )
-    erased["approvals"] = await _erase(Approval, Approval.user_id == user_id)
-    erased["automation_runs"] = await _erase(AutomationRun, AutomationRun.user_id == user_id)
-    if task_ids:
-        erased["research_sources"] = await _erase(
-            ResearchSource, ResearchSource.task_id.in_(task_ids)
-        )
-        erased["task_steps"] = await _erase(TaskStep, TaskStep.task_id.in_(task_ids))
-    erased["artifacts"] = await _erase(Artifact, Artifact.user_id == user_id)
-    if wallet_ids:
-        erased["wallet_transactions"] = await _erase(
-            WalletTransaction, WalletTransaction.wallet_id.in_(wallet_ids)
-        )
-        erased["wallet_addresses"] = await _erase(
-            WalletAddress, WalletAddress.user_id == user_id
-        )
-    erased["wallets"] = await _erase(Wallet, Wallet.user_id == user_id)
-    erased["payment_requests"] = await _erase(PaymentRequest, PaymentRequest.user_id == user_id)
-    erased["handle_addresses"] = await _erase(HandleAddress, HandleAddress.user_id == user_id)
-    erased["wallet_handles"] = await _erase(WalletHandle, WalletHandle.user_id == user_id)
-    erased["watched_addresses"] = await _erase(WatchedAddress, WatchedAddress.user_id == user_id)
-    erased["wallet_alert_settings"] = await _erase(WalletAlertSetting, WalletAlertSetting.user_id == user_id)
+    await _erase("sessions", Session, Session.user_id == uid)
+    await _erase("device_links", DeviceLink, DeviceLink.user_id == uid)
+    await _erase("notifications", Notification, Notification.user_id == uid)
+    await _erase("payment_requests", PaymentRequest, PaymentRequest.user_id == uid)
+    await _erase("username_addresses", HandleAddress, HandleAddress.user_id == uid)
+    await _erase("usernames", WalletHandle, WalletHandle.user_id == uid)
+    await _erase("watched_addresses", WatchedAddress, WatchedAddress.user_id == uid)
+    await _erase("wallet_alert_settings", WalletAlertSetting, WalletAlertSetting.user_id == uid)
+    await _erase("price_alerts", PriceAlert, PriceAlert.user_id == uid)
+    await _erase("savings_goals", SavingsGoal, SavingsGoal.user_id == uid)
+    await _erase("group_payments", GroupPayment, GroupPayment.creator_user_id == uid)
+    if endpoint_ids:
+        await _erase("webhook_deliveries", WebhookDelivery, WebhookDelivery.endpoint_id.in_(endpoint_ids))
+    await _erase("webhook_endpoints", WebhookEndpoint, WebhookEndpoint.user_id == uid)
+    await _erase("api_keys", ApiKey, ApiKey.user_id == uid)
 
-    # artifact files (explicit user action; the sweep can never do this)
-    if artifact_keys:
-        storage = LocalStorage(settings.artifact_dir)
-        files_removed = 0
-        for key in artifact_keys:
-            if storage.exists(key):
-                storage.delete(key)
-                files_removed += 1
-        erased["artifact_files"] = files_removed
-
-    # content-bearing fields of structural rows are scrubbed in place
-    scrubbed_tasks = await session.execute(
-        update(Task)
-        .where(Task.user_id == user_id)
-        .values(objective=ERASED_ON_CLOSURE, deliverable=None, error=None)
-    )
-    anonymized["tasks_content_scrubbed"] = int(scrubbed_tasks.rowcount or 0)
-    cancelled_jobs = await session.execute(
-        update(ScheduledJob)
-        .where(ScheduledJob.user_id == user_id, ScheduledJob.status != "cancelled")
-        .values(
-            status="cancelled",
-            task_template={"objective": ERASED_ON_CLOSURE},
-            conditions=None,
-            next_run_at=None,
+    # Rows left over from removed features, where those tables still exist.
+    tables = await _existing_tables(session)
+    if "service_credentials" in tables and "connected_services" in tables:
+        await session.execute(
+            text(
+                "DELETE FROM service_credentials WHERE connection_id IN "
+                "(SELECT id FROM connected_services WHERE user_id = :u)"
+            ),
+            {"u": uid},
         )
-    )
-    anonymized["scheduled_jobs_cancelled"] = int(cancelled_jobs.rowcount or 0)
+    for table in LEGACY_USER_TABLES:
+        if table in tables:
+            result = await session.execute(text(f"DELETE FROM {table} WHERE user_id = :u"), {"u": uid})
+            erased[table] = int(result.rowcount or 0)
+    if "tasks" in tables:
+        await session.execute(
+            text("UPDATE tasks SET objective = '[erased on account closure]', deliverable = NULL WHERE user_id = :u"),
+            {"u": uid},
+        )
 
-    # identity rows: unlink telegram, drop the display name, close the account
-    erased["telegram_accounts"] = await _erase(
-        TelegramAccount, TelegramAccount.user_id == user_id
-    )
-    await session.execute(
-        update(User).where(User.id == user_id).values(display_name=None, status="closed")
-    )
-    anonymized["user_identity"] = 1
+    await _erase("telegram_accounts", TelegramAccount, TelegramAccount.user_id == uid)
+    await session.execute(update(User).where(User.id == uid).values(display_name=None, status="closed"))
 
     session.add(
         AuditEvent(
             actor_type="user",
-            actor_id=user_id,
+            actor_id=uid,
             event_type="account.closed",
             resource_type="user",
-            resource_id=user_id,
-            metadata_redacted={
-                "erased": erased,
-                "anonymized": anonymized,
-                "at": now.isoformat(),
-            },
+            resource_id=uid,
+            metadata_redacted={"erased": erased, "at": now.isoformat()},
         )
     )
     await session.commit()
-    log.info("account_closed", user_id=user_id, **erased)
+    log.info("account_closed", user_id=uid, **erased)
     return {
         "status": "closed",
         "closed_at": now.isoformat(),
         "erased": erased,
-        "anonymized": anonymized,
+        "anonymized": {"user_identity": 1},
         "retained": RETAINED_SURFACES,
         "disclosures": CLOSURE_DISCLOSURES,
     }

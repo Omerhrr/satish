@@ -460,7 +460,7 @@ table.ledger tr:hover td { background: var(--row-hover); }
 }
 
 
-/* ---------- frame: sub-tabs on top, the two main sections at the bottom (thumb reach) ---------- */
+/* ---------- frame: wallet tabs on top ---------- */
 .tabbar {
   position: sticky;
   top: 0;
@@ -469,31 +469,6 @@ table.ledger tr:hover td { background: var(--row-hover); }
   background: var(--glass, rgba(11, 14, 17, 0.92));
   backdrop-filter: blur(12px);
 }
-main.page { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
-.bottomnav {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 6px 12px max(8px, env(safe-area-inset-bottom));
-  background: var(--glass-elev, rgba(19, 23, 32, 0.96));
-  backdrop-filter: blur(12px);
-  border-top: 1px solid var(--border);
-}
-.bottomnav a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 0 2px;
-  color: var(--text-faint);
-  font-size: 12px;
-  font-weight: 600;
-}
-.bottomnav svg { width: 24px; height: 24px; fill: currentColor; }
-.bottomnav a.on { color: var(--orange); }
+main.page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 :focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

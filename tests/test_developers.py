@@ -116,7 +116,7 @@ def test_webhook_urls_must_be_public_https():
 
 async def test_lightning_request_paid_webhook_and_forward(session, dev_user, monkeypatch):
     from app.main import app
-    from app.services import dev_lightning, tk_lightning
+    from app.services import dev_lightning, operator_lightning
     from xp_core.models.entities import WalletHandle
 
     class Payee:
@@ -134,7 +134,7 @@ async def test_lightning_request_paid_webhook_and_forward(session, dev_user, mon
             return "pay-1"
 
     payee = Payee()
-    tk_lightning.set_wallet(payee)
+    operator_lightning.set_wallet(payee)
     try:
         import app.api.v1.developers as dev
         import app.api.v1.handles as api_mod
@@ -179,18 +179,18 @@ async def test_lightning_request_paid_webhook_and_forward(session, dev_user, mon
             only = await c.post("/api/v1/dev/payment-requests", json={"amount_sats": 2100, "methods": ["lightning"]})
             assert only.status_code == 422
     finally:
-        tk_lightning.set_wallet(None)
+        operator_lightning.set_wallet(None)
 
 
 async def test_failed_forward_retries_then_flags(session, dev_user):
-    from app.services import dev_lightning, tk_lightning
+    from app.services import dev_lightning, operator_lightning
     from xp_core.models.entities import PaymentRequest
 
     class Broken:
         async def forward(self, *a):
             raise RuntimeError("no route")
 
-    tk_lightning.set_wallet(Broken())
+    operator_lightning.set_wallet(Broken())
     try:
         r = PaymentRequest(id="fwd1", user_id=dev_user.id, network=NET, username="x", address="tb1x", signature="s",
                            identity_pubkey="02", amount_sats=1000, paid_sats=1000, status="paid", paid_via="lightning",
@@ -203,4 +203,4 @@ async def test_failed_forward_retries_then_flags(session, dev_user):
         await session.refresh(r)
         assert r.forward_status == "failed" and "no route" in r.forward_error
     finally:
-        tk_lightning.set_wallet(None)
+        operator_lightning.set_wallet(None)

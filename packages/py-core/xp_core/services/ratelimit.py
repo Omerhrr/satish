@@ -26,7 +26,7 @@ Design (honest, phase-10 scope):
   OPEN (never fabricates an enforcement decision) and reports the degraded
   state on the result and through the ops observability surface.
 - Route classes are code-pinned for phase 10 (auth tightest, money paths
-  tight, agent task creation medium, reads loose); ``rate_limit_enabled``
+  tight, reads loose); ``rate_limit_enabled``
   is the operator kill switch.
 - Trips log a structured warning with a hashed subject - never the raw
   bearer - and respond 429 with ``Retry-After`` plus honest
@@ -53,7 +53,6 @@ class RouteClass:
 
     AUTH = "auth"  # initData exchanges, session lifecycle
     MONEY = "money"  # wallets, lightning, xp purchases/grants
-    AGENT = "agent"  # task creation / mutation (spends budget)
     READ = "read"  # GET/HEAD reads
     WRITE = "write"  # everything else
 
@@ -70,7 +69,6 @@ class Rule:
 RULES: dict[str, Rule] = {
     RouteClass.AUTH: Rule(rate=10, per_seconds=60.0, burst=5),
     RouteClass.MONEY: Rule(rate=60, per_seconds=60.0, burst=20),
-    RouteClass.AGENT: Rule(rate=30, per_seconds=60.0, burst=10),
     RouteClass.READ: Rule(rate=300, per_seconds=60.0, burst=100),
     RouteClass.WRITE: Rule(rate=120, per_seconds=60.0, burst=40),
 }
@@ -350,12 +348,10 @@ def classify_path(method: str, path: str) -> str:
         return ""  # unlimited: monitoring surfaces must not be throttleable
     if path.startswith("/api/v1/auth"):
         return RouteClass.AUTH
-    if path.startswith(("/api/v1/wallets", "/api/v1/lightning")):
-        return RouteClass.MONEY
-    if path.startswith("/api/v1/xp") and method != "GET":
-        return RouteClass.MONEY
-    if path.startswith("/api/v1/tasks") and method not in ("GET", "HEAD", "OPTIONS"):
-        return RouteClass.AGENT
+    if method not in ("GET", "HEAD", "OPTIONS") and path.startswith(
+        ("/api/v1/requests", "/api/v1/dev/payment-requests", "/api/v1/group", "/api/demo-shop/checkout")
+    ):
+        return RouteClass.MONEY  # creating payment requests and paying them
     if method in ("GET", "HEAD", "OPTIONS"):
         return RouteClass.READ
     return RouteClass.WRITE

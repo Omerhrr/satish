@@ -17,10 +17,9 @@
 - Lightning and Bitcoin payments, with Lightning forwarded to the developer's wallet
 - Kaduna Kicks demo shop
 
-**Satish AI, the first app on Satish payments**
-- Chat in Telegram and the app, web research with sources, reports with tables and charts, file reading
-- Automations, email drafts with approval
-- TK credits paid by Lightning or Bitcoin into the operator's Satish wallet
+## Removed
+
+Satish AI (the research assistant paid in TK credits) was removed after the hackathon to keep Satish focused on the wallet and payments. Its code is in the git history.
 
 ## Next
 

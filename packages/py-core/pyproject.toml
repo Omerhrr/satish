@@ -1,21 +1,18 @@
 [project]
 name = "xp-core"
 version = "0.1.0"
-description = "XP shared Python foundation: settings, logging, DB models, XP ledger, storage"
+description = "Satish shared Python code: settings, logging, database models, services"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "sqlalchemy[asyncio]>=2.0.36",
     "structlog>=24.4",
-    "cryptography>=43",
+    "cryptography>=43",  # Onramper link signing
     "aiosqlite>=0.20",
     "asyncpg>=0.30",
-    "openpyxl>=3.1",
     "httpx>=0.27",
     "embit==0.8.0",
-    "pypdf>=4.3",  # read PDFs people send to Satish AI
-    "markdown-it-py>=3.0",  # Markdown in reports and answers (raw HTML off)
 ]
 
 [build-system]

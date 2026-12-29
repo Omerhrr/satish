@@ -166,7 +166,7 @@ def sweep_settings(settings):
     return settings
 
 
-async def make_notification(session, user_id, *, kind="automation.run_succeeded",
+async def make_notification(session, user_id, *, kind="request.paid",
                             read=False, age=None, payload=None):
     row = Notification(
         user_id=user_id,
@@ -288,18 +288,19 @@ async def test_refused_outcome_is_terminal(session, dev_user, sweep_settings):
 
 
 @pytest.mark.asyncio
-async def test_rendered_text_carries_objective_and_error(session, dev_user, sweep_settings):
+async def test_rendered_text_carries_amount_and_note(session, dev_user, sweep_settings):
     job_row = Notification(
         user_id=dev_user.id,
-        kind="automation.run_failed",
-        payload={"error": "budget exhausted"},
+        kind="request.paid",
+        payload={"amount_sats": 21000, "note": "rice"},
         created_at=(NOW - timedelta(minutes=1)).replace(tzinfo=None),
     )
     session.add(job_row)
     await session.flush()
     provider = RecordingProvider()
     await relay_pending_notifications(session, sweep_settings, provider, now=NOW)
-    assert "budget exhausted" in provider.calls[0]["text"]
+    text = provider.calls[0]["text"]
+    assert "21,000 sats" in text and "rice" in text
 
 
 # API disclosure + worker wiring

@@ -1,4 +1,5 @@
-"""Telegram command router - all 14 commands from user_experiences.
+"""Satish Telegram bot: opens the wallet, payment links, group pay and
+extension sign-in.
 
 Run: python -m bot.main
 Requires XP_TELEGRAM_BOT_TOKEN; every security-sensitive command deep-links
@@ -115,7 +116,7 @@ async def cmd_start(message: Message) -> None:
         "• Send and receive bitcoin, and see it in naira\n"
         "• Get a @username so friends can pay you by name\n"
         "• Share payment links on WhatsApp, payable from any wallet\n"
-        "• Pay an AI assistant for research and reports with TK credits\n\n"
+        "• Pay or split bills with friends in group chats\n\n"
         f"{SECURITY_NOTE}\n\n"
         "Tap <b>Open Satish</b> to get started, or send /help.",
         reply_markup=mini_app_keyboard(get_settings()),
@@ -129,15 +130,8 @@ async def cmd_help(message: Message) -> None:
         "<b>What I can do</b>\n"
         "/wallet - your bitcoin wallet\n"
         "/request 5000 rice - make a payment link to share\n"
-        "/research - ask the AI assistant to research something\n"
-        "/tk - your TK credits for the AI assistant\n"
-        "/fund - buy TK credits with bitcoin\n"
-        "/tasks - see your tasks and reports\n"
-        "/automations - tasks that repeat on a schedule\n"
-        "/connections - connect your email\n"
-        "/link CODE - sign in the Satish browser extension\n"
         "/pay ₦2000 @friend, /split ₦10000 @a @b - pay or split bills in group chats\n"
-        "Just type a question to chat with Satish AI. /new starts a fresh chat, /forget clears what I remember.\n"
+        "/link CODE - sign in the Satish browser extension\n"
         "/settings - security and your account\n\n"
         f"{SECURITY_NOTE}",
         parse_mode=ParseMode.HTML,
@@ -153,50 +147,6 @@ async def cmd_wallet(message: Message) -> None:
 @router.message(Command("settings"))
 async def cmd_settings(message: Message) -> None:
     await _open_app(message, "Security, sign-ins and your data are under Security in Satish.")
-
-
-@router.message(Command("tk", "xp"))
-async def cmd_xp(message: Message) -> None:
-    await _open_app(message, "⚡ Your TK credits and history are under AI assistant in Satish.")
-
-
-@router.message(Command("fund"))
-async def cmd_fund(message: Message) -> None:
-    await _open_app(
-        message,
-        "Open Satish, go to Satish AI > Credits, choose how much TK you want "
-        "(1 sat = 5 TK, from 500 TK) and pay with Lightning or Bitcoin. Your "
-        "TK arrives as soon as the payment is seen.",
-    )
-
-
-@router.message(Command("research"))
-async def cmd_research(message: Message) -> None:
-    await _open_app(
-        message,
-        "Open Satish, go to Tasks and describe what you need: compare products, "
-        "find suppliers, research a car, or any question. It takes TK only "
-        "for what it uses, and sends the result here.",
-    )
-
-
-@router.message(Command("tasks"))
-async def cmd_tasks(message: Message) -> None:
-    await _open_app(message, "Your tasks, progress and reports are under Tasks in Satish.")
-
-
-@router.message(Command("automations"))
-async def cmd_automations(message: Message) -> None:
-    await _open_app(
-        message,
-        "Set up tasks that repeat on a schedule under Automations in Satish. "
-        "You set a spending cap, and nothing is emailed without your OK.",
-    )
-
-
-@router.message(Command("connections"))
-async def cmd_connections(message: Message) -> None:
-    await _open_app(message, "Connect your email under Connect in Satish.")
 
 
 async def link_device(code: str, user) -> str:
@@ -223,7 +173,7 @@ async def link_device(code: str, user) -> str:
     if status_ == "linked":
         return (
             "✅ Your Satish browser extension is now signed in as you. "
-            "Same account, same TK. Your wallet stays on each device: restore it "
+            "Same account and @username. Your wallet stays on each device: restore it "
             "in the extension with your 12 words if you want the same one there."
         )
     if status_ == "not_found":
@@ -369,98 +319,13 @@ async def cmd_split(message: Message, command: CommandObject) -> None:
     await _post_card(message, "split", command.args or "")
 
 
-async def ask_ai(message: Message, text: str, command: str | None = None) -> dict | None:
-    import hashlib
-
-    settings = get_settings()
-    key = hashlib.sha256(f"satish-device-link|{settings.telegram_bot_token}".encode()).hexdigest()
-    u = message.from_user
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(
-                f"{_api_url()}/ai/chat",
-                headers={"X-Bot-Key": key},
-                json={
-                    "telegram_user_id": u.id,
-                    "username": u.username,
-                    "first_name": u.first_name,
-                    "language_code": u.language_code,
-                    "text": text[:4000],
-                    "command": command,
-                },
-            )
-        return resp.json() if resp.status_code == 200 else None
-    except Exception:
-        return None
-
-
-CHAT_REPLIES = {
-    "started": "🔎 On it. I'll reply here when I'm done.",
-    "busy": "⏳ I'm still working on your last question. I'll answer that first.",
-    "no_tk": "You're out of TK. Open Satish, go to Satish AI > Credits to top up (every sat buys 5 TK).",
-    "forgotten": "🧹 Done. I've forgotten everything I remembered about you and our recent chat.",
-    "new_chat": "🆕 New chat started. Ask me anything.",
-}
-
-
-@router.message(Command("forget"))
-async def cmd_forget(message: Message) -> None:
-    r = await ask_ai(message, "forget", command="forget")
-    await message.answer(CHAT_REPLIES.get((r or {}).get("status", ""), "I couldn't reach Satish AI just now."))
-
-
-@router.message(Command("new"))
-async def cmd_new(message: Message) -> None:
-    r = await ask_ai(message, "new", command="new")
-    await message.answer(CHAT_REPLIES.get((r or {}).get("status", ""), "I couldn't reach Satish AI just now."))
-
-
-@router.message(Command("ask"))
-async def cmd_ask(message: Message, command: CommandObject) -> None:
-    if not (command.args or "").strip():
-        await message.answer("Ask me anything, like: /ask what's the price of a 50kg bag of rice in Kaduna?")
-        return
-    await chat_reply(message, command.args)
-
-
-async def chat_reply(message: Message, text: str) -> None:
-    r = await ask_ai(message, text)
-    status_ = (r or {}).get("status", "")
-    if status_ == "remembered":
-        await message.answer(f"📝 Got it, I'll remember: {r.get('fact')}")
-        return
-    await message.answer(CHAT_REPLIES.get(status_, "I couldn't reach Satish AI just now. Please try again."))
-
-
-@router.message(F.chat.type == "private", F.document)
-async def private_document(message: Message) -> None:
-    """A PDF or text file sent to the bot: Satish AI reads it and answers the caption."""
-    from xp_core.services.file_text import extract_text
-
-    doc = message.document
-    if (doc.file_size or 0) > 10 * 1024 * 1024:
-        await message.answer("That file is too big (10 MB max).")
-        return
-    buf = await message.bot.download(doc)
-    text = extract_text(buf.read() if buf else b"", doc.file_name or "", doc.mime_type or "")
-    if not text:
-        await message.answer("I can read PDFs and text files (txt, csv, md). For photos, type out what you need for now.")
-        return
-    question = (message.caption or "Summarise this file and point out anything important.").strip()
-    await chat_reply(message, f"{question}\n\n[Attached file: {doc.file_name}]\n{text}")
-
-
-@router.message(F.chat.type == "private", F.photo | F.voice)
-async def private_media(message: Message) -> None:
+@router.message(F.chat.type == "private", ~F.text.startswith("/"))
+async def private_message(message: Message) -> None:
+    """Anything that isn't a command: point people at the wallet and /help."""
     await message.answer(
-        "I can't read photos or voice notes yet. Send the question as text, or a PDF/text file, and I'll take it from there."
+        "I'm the Satish wallet bot. Tap Open Satish for your wallet, or send /help to see what I can do.",
+        reply_markup=mini_app_keyboard(get_settings()),
     )
-
-
-@router.message(F.chat.type == "private", F.text, ~F.text.startswith("/"))
-async def private_chat(message: Message) -> None:
-    """Talk to Satish AI by just messaging the bot."""
-    await chat_reply(message, message.text or "")
 
 
 @router.message(F.text.startswith("/"))

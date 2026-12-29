@@ -6,9 +6,8 @@
 
 Your keys are made on your device and never leave it. You can hold bitcoin, pay people by @username in seconds over Lightning, share payment links, split bills in a group chat, and let shops and apps take payment with "Pay with Satish".
 
-**Satish AI** is the first app built on Satish payments: a research assistant you pay for in bitcoin, through TK credits. It shows what any developer can build on the same payment API. It is a separate app that uses Satish to get paid, not part of the wallet, and it can never touch anyone's wallet.
 
-Built for the Btrust Build-A-thon at DevFest Kaduna 2026 · MIT licensed · [Proposal for Btrust](docs/btrust-proposal.md)
+Started at the Btrust Build-A-thon, DevFest Kaduna 2026 · MIT licensed
 
 ## The wallet
 
@@ -32,10 +31,6 @@ Any website, app or bot can take payment with Satish:
 
 Bitcoin payments go straight to the developer's own wallet. Lightning payments are received by Satish and passed on to the developer's Lightning wallet within seconds. A working demo shop, **Kaduna Kicks**, shows the whole flow in a normal browser tab. Details: [docs/developers.md](docs/developers.md).
 
-## Satish AI, the first app on Satish payments
-
-Ask questions, get research with sources, comparisons, charts and PDF reports, in the app or by chatting with the bot. It runs on TK credits: every account gets 300 TK, and more is bought at 1 sat = 5 TK, paid by Lightning or Bitcoin into the operator's own Satish wallet. Details: [docs/satish-ai.md](docs/satish-ai.md).
-
 ## How it fits together
 
 ```
@@ -46,8 +41,7 @@ Extension ─────┘          │
                           ▼
                  Satish server (FastAPI)
                  ├─ @usernames, payment requests, group pay, alerts
-                 ├─ developer API, webhooks, Lightning hand-on
-                 └─ Satish AI (separate, isolated) + TK credits
+                 └─ developer API, webhooks, Lightning hand-on
                  SQLite or PostgreSQL · Redis + background workers
 ```
 

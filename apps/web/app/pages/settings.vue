@@ -7,10 +7,9 @@
       <h2>Our promises</h2>
       <ul class="small dim" style="padding-left: 18px; line-height: 2">
         <li>The bot will <b>never</b> ask for your recovery phrase or private keys.</li>
-        <li>The AI assistant can never see your recovery phrase or move your bitcoin.</li>
-        <li>Anything important, like sending an email, waits for your OK.</li>
+        <li>Your recovery phrase never leaves your device. Satish can't see it or move your bitcoin.</li>
         <li>Your Telegram sign-in is checked on our server every time.</li>
-        <li>Your reports are private; only you can download them.</li>
+        <li>Our server never sees your balance, contacts or notes.</li>
       </ul>
     </section>
 
@@ -74,11 +73,9 @@
     <section class="card">
       <h2>What we keep, and for how long</h2>
       <p class="small dim">
-        Payment and TK records are kept permanently so your balance can
-        always be checked. Old sign-ins are removed after 7 days, read
-        notifications after 30 days (unread after 90), finished automation
-        runs after 180 days, and sent email drafts after 30 days. Your reports
-        stay until you delete them.
+        Old sign-ins are removed after 7 days, and read notifications after
+        30 days (unread ones after 90). Your @username, payment links and
+        alerts stay until you remove them or close your account.
       </p>
     </section>
 
@@ -97,9 +94,8 @@
     <section class="card">
       <h2>Close account</h2>
       <p class="small dim">
-        This permanently deletes your account and content. You'll need to
-        finish any running tasks, open payments and spend or clear your TK
-        first. Your bitcoin is not affected: your recovery phrase still
+        This permanently deletes your account, @username, payment links and
+        alerts. Your bitcoin is not affected: your recovery phrase still
         controls it. This can't be undone.
       </p>
       <button class="btn sensitive-action" :disabled="closing" @click="closeAccount">

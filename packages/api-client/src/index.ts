@@ -1,5 +1,5 @@
 /**
- * Typed API client for the XP FastAPI backend.
+ * Typed API client for the Satish API.
  *
  * Two transport modes:
  * - Gateway mode (`apiPort` set): same-origin requests tagged with the
@@ -9,33 +9,13 @@
 
 import type {
   AccountClosureOut,
-  ArtifactOut,
-  ApprovalOut,
-  AutomationRunOut,
-  BalanceOut,
   CapabilitiesOut,
-  ConnectionOut,
-  ConnectionProvidersOut,
-  DemoPdfIn,
-  DevGrantIn,
-  EmailDraftOut,
   HealthOut,
-  JobOut,
-  LedgerPageOut,
   NotificationsPageOut,
-  PackOut,
-  PurchaseCreateIn,
-  PurchaseOut,
-  RateOut,
+  NotificationOut,
   SessionInfo,
   SessionOut,
   UserOut,
-  TaskCreateIn,
-  TaskEstimateOut,
-  TaskEventPageOut,
-  TaskOut,
-  TaskResultOut,
-  TaskStepOut,
 } from "@xp/shared-types";
 
 export interface DevKey {
@@ -113,69 +93,12 @@ export interface XpClient {
   addGoal: (g: { name: string; target_amount: number; currency: string; deadline?: string | null }) => Promise<SavingsGoal>;
   goalReached: (id: string) => Promise<SavingsGoal>;
   deleteGoal: (id: string) => Promise<void>;
-  aiMemory: () => Promise<{ id: string; text: string; source: string; created_at: string }[]>;
-  aiRemember: (text: string) => Promise<{ id: string; text: string; source: string; created_at: string }[]>;
-  aiForget: (id?: string) => Promise<void>;
   linkStart: () => Promise<{ code: string; poll_token: string; expires_in: number; bot_username: string | null }>;
   /** null while waiting for /link in Telegram. */
   linkPoll: (pollToken: string) => Promise<SessionOut | null>;
-  balance: () => Promise<BalanceOut>;
-  ledger: (limit?: number, offset?: number) => Promise<LedgerPageOut>;
-  devGrant: (payload: DevGrantIn) => Promise<BalanceOut>;
-  listTasks: () => Promise<TaskOut[]>;
-  createTask: (payload: TaskCreateIn) => Promise<TaskOut>;
-  cancelTask: (taskId: string) => Promise<TaskOut>;
-  deleteTask: (taskId: string) => Promise<void>;
-  deliverTask: (taskId: string) => Promise<TaskOut>;
-  clearTasks: () => Promise<{ deleted: number }>;
-  rate: () => Promise<RateOut>;
-  packs: () => Promise<PackOut[]>;
-  estimateTask: (objective: string) => Promise<TaskEstimateOut>;
-  createPurchase: (payload: PurchaseCreateIn) => Promise<PurchaseOut>;
-  listPurchases: () => Promise<PurchaseOut[]>;
-  getPurchase: (purchaseId: string) => Promise<PurchaseOut>;
-  receiptPdfUrl: (purchaseId: string) => string;
-  createReceiptArtifact: (purchaseId: string) => Promise<{ artifact_id: string; download_url: string }>;
-  settleDevInvoice: (paymentHash: string) => Promise<{ credited: boolean; status: string }>;
-  /** POST /run - the server resumes automatically from awaiting_approval. */
-  runTask: (taskId: string) => Promise<TaskOut>;
-  taskEvents: (taskId: string) => Promise<TaskEventPageOut>;
-  taskSteps: (taskId: string) => Promise<TaskStepOut[]>;
-  listApprovals: (taskId: string) => Promise<ApprovalOut[]>;
-  decideApproval: (taskId: string, approvalId: string, approve: boolean) => Promise<ApprovalOut>;
-  increaseBudget: (taskId: string, additionalXp: number) => Promise<TaskOut>;
-  listArtifacts: () => Promise<ArtifactOut[]>;
-  createDemoPdf: (payload: DemoPdfIn) => Promise<ArtifactOut>;
-  artifactDownloadUrl: (artifact: ArtifactOut) => string;
-  receiptUrl: (purchaseId: string) => string;
-  sendReceiptToTelegram: (purchaseId: string) => Promise<{ status: string }>;
   logout: () => Promise<{ status: string; revoked: boolean }>;
   listSessions: () => Promise<SessionInfo[]>;
   revokeSession: (sessionId: string) => Promise<{ status: string; session_id: string }>;
-  // phase 9: connections / drafts / automation / notifications
-  connectionProviders: () => Promise<ConnectionProvidersOut>;
-  listConnections: () => Promise<ConnectionOut[]>;
-  linkConnection: (payload: {
-    provider: string;
-    scopes?: string[] | null;
-    credential: Record<string, unknown>;
-  }) => Promise<ConnectionOut>;
-  revokeConnection: (connectionId: string) => Promise<ConnectionOut>;
-  listDrafts: () => Promise<EmailDraftOut[]>;
-  getDraft: (draftId: string) => Promise<EmailDraftOut>;
-  listJobs: () => Promise<JobOut[]>;
-  createJob: (payload: {
-    objective: string;
-    schedule: string;
-    budget_per_run_xp: number;
-    budget_total_xp?: number | null;
-    conditions?: Record<string, unknown> | null;
-  }) => Promise<JobOut>;
-  pauseJob: (jobId: string) => Promise<JobOut>;
-  resumeJob: (jobId: string) => Promise<JobOut>;
-  cancelJob: (jobId: string) => Promise<JobOut>;
-  triggerJob: (jobId: string) => Promise<AutomationRunOut>;
-  jobRuns: (jobId: string) => Promise<AutomationRunOut[]>;
   listNotifications: () => Promise<NotificationsPageOut>;
   markNotificationRead: (notificationId: string) => Promise<NotificationOut>;
   exportAccount: () => Promise<Response>;
@@ -197,7 +120,6 @@ export interface XpClient {
   handleLightningPublish: (body: { network: string; identity_pubkey: string; ln_network: string; spark_address: string; signature: string }) => Promise<HandleLightningOut>;
   handleLightning: (username: string, network: string) => Promise<HandleLightningOut>;
   alertsStatus: (network: string) => Promise<WalletAlertsOut>;
-  aiStatus: () => Promise<{ online: boolean; queued: number; running: number; mode: string }>;
   alertsSet: (body: { network: string; enabled: boolean; addresses?: string[] }) => Promise<WalletAlertsOut>;
   alertsWatch: (body: { network: string; addresses: string[] }) => Promise<WalletAlertsOut>;
 }
@@ -226,7 +148,6 @@ export function friendlyError(status: number, detail: string): string {
   }
   if (status === 429) return "You're going a bit fast. Please wait a moment and try again.";
   if (status >= 500) return "Something went wrong on our side. Please try again shortly.";
-  if (/insufficient|balance/i.test(detail)) return "You don't have enough TK for that. Buy more TK and try again.";
   // 400/409/422: the server's reason is usually meaningful; keep it short.
   const text = detail.replace(/^[A-Z_]+:\s*/, "").trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "That didn't work. Please try again.";
@@ -331,7 +252,7 @@ export function createXpClient(config: XpClientConfig = {}): XpClient {
     const token = config.getToken?.();
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await doFetch(buildUrl(path), { headers });
-    if (!res.ok) throw new Error(`XP API ${res.status}: ${res.statusText}`);
+    if (!res.ok) throw new Error(`Satish API ${res.status}: ${res.statusText}`);
     return res;
   }
 
@@ -362,9 +283,6 @@ export function createXpClient(config: XpClientConfig = {}): XpClient {
     addGoal: (g) => request("/api/v1/goals", { method: "POST", body: JSON.stringify(g) }),
     goalReached: (id) => request(`/api/v1/goals/${id}/reached`, { method: "POST" }),
     deleteGoal: (id) => request<void>(`/api/v1/goals/${id}`, { method: "DELETE" }),
-    aiMemory: () => request("/api/v1/ai/memory"),
-    aiRemember: (text) => request("/api/v1/ai/memory", { method: "POST", body: JSON.stringify({ text }) }),
-    aiForget: (id) => request<void>(id ? `/api/v1/ai/memory/${id}` : "/api/v1/ai/memory", { method: "DELETE" }),
     linkStart: () => request("/api/v1/auth/link/start", { method: "POST" }),
     linkPoll: async (pollToken) => {
       const r = await request<SessionOut | { pending: true }>("/api/v1/auth/link/poll", {
@@ -378,79 +296,6 @@ export function createXpClient(config: XpClientConfig = {}): XpClient {
         method: "POST",
         body: JSON.stringify({ init_data: initData }),
       }),
-    balance: () => request<BalanceOut>("/api/v1/xp/balance"),
-    ledger: (limit = 50, offset = 0) =>
-      request<LedgerPageOut>(`/api/v1/xp/ledger?limit=${limit}&offset=${offset}`),
-    devGrant: (payload) =>
-      request<BalanceOut>("/api/v1/xp/dev/grant", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    listTasks: () => request<TaskOut[]>("/api/v1/tasks"),
-    createTask: (payload) =>
-      request<TaskOut>("/api/v1/tasks", { method: "POST", body: JSON.stringify(payload) }),
-    cancelTask: (taskId) =>
-      request<TaskOut>(`/api/v1/tasks/${taskId}/cancel`, { method: "POST" }),
-    deliverTask: (taskId) => request<TaskOut>(`/api/v1/tasks/${taskId}/deliver`, { method: "POST" }),
-    deleteTask: (taskId) => request<void>(`/api/v1/tasks/${taskId}`, { method: "DELETE" }),
-    clearTasks: () => request<{ deleted: number }>("/api/v1/tasks/clear", { method: "POST" }),
-    rate: () => request<RateOut>("/api/v1/xp/rate"),
-    packs: () => request<PackOut[]>("/api/v1/xp/packs"),
-    estimateTask: (objective) =>
-      request<TaskEstimateOut>("/api/v1/tasks/estimate", {
-        method: "POST",
-        body: JSON.stringify({ objective, budget_xp: 1 }),
-      }),
-    createPurchase: (payload) =>
-      request<PurchaseOut>("/api/v1/xp/purchases", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    listPurchases: () => request<PurchaseOut[]>("/api/v1/xp/purchases"),
-    getPurchase: (purchaseId) =>
-      request<PurchaseOut>(`/api/v1/xp/purchases/${purchaseId}`),
-    receiptPdfUrl: (purchaseId) =>
-      buildUrl(`/api/v1/xp/purchases/${purchaseId}/receipt.pdf`),
-    createReceiptArtifact: (purchaseId) =>
-      request<{ artifact_id: string; download_url: string }>(
-        `/api/v1/xp/purchases/${purchaseId}/receipt.pdf`,
-        { method: "POST" }
-      ),
-    settleDevInvoice: (paymentHash) =>
-      request<{ credited: boolean; status: string }>(
-        `/api/v1/lightning/invoices/${paymentHash}/settle-dev`,
-        { method: "POST" }
-      ),
-    runTask: (taskId) =>
-      request<TaskOut>(`/api/v1/tasks/${taskId}/run`, { method: "POST" }),
-    taskEvents: (taskId) =>
-      request<TaskEventPageOut>(`/api/v1/tasks/${taskId}/events`),
-    taskSteps: (taskId) =>
-      request<TaskStepOut[]>(`/api/v1/tasks/${taskId}/steps`),
-    listApprovals: (taskId) =>
-      request<ApprovalOut[]>(`/api/v1/tasks/${taskId}/approvals`),
-    decideApproval: (taskId, approvalId, approve) =>
-      request<ApprovalOut>(`/api/v1/tasks/${taskId}/approvals/${approvalId}/decision`, {
-        method: "POST",
-        body: JSON.stringify({ approve }),
-      }),
-    increaseBudget: (taskId, additionalXp) =>
-      request<TaskOut>(`/api/v1/tasks/${taskId}/increase-budget`, {
-        method: "POST",
-        body: JSON.stringify({ additional_xp: additionalXp }),
-      }),
-    taskResult: (taskId) =>
-      request<TaskResultOut>(`/api/v1/tasks/${taskId}/result`),
-    listArtifacts: () => request<ArtifactOut[]>("/api/v1/artifacts"),
-    createDemoPdf: (payload) =>
-      request<ArtifactOut>("/api/v1/artifacts/demo-pdf", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    artifactDownloadUrl: (artifact) => buildUrl(`/api/v1/artifacts/${artifact.id}/download`),
-    receiptUrl: (purchaseId) => buildUrl(`/api/v1/xp/purchases/${purchaseId}/receipt`),
-    sendReceiptToTelegram: (purchaseId) =>
-      request<{ status: string }>(`/api/v1/xp/purchases/${purchaseId}/receipt/telegram`, { method: "POST" }),
     logout: () =>
       request<{ status: string; revoked: boolean }>("/api/v1/auth/logout", { method: "POST" }),
     listSessions: () => request<SessionInfo[]>("/api/v1/auth/sessions"),
@@ -458,29 +303,6 @@ export function createXpClient(config: XpClientConfig = {}): XpClient {
       request<{ status: string; session_id: string }>(`/api/v1/auth/sessions/${sessionId}`, {
         method: "DELETE",
       }),
-    // phase 9
-    connectionProviders: () => request<ConnectionProvidersOut>("/api/v1/connections/providers"),
-    listConnections: () => request<ConnectionOut[]>("/api/v1/connections"),
-    linkConnection: (payload) =>
-      request<ConnectionOut>("/api/v1/connections", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    revokeConnection: (connectionId) =>
-      request<ConnectionOut>(`/api/v1/connections/${connectionId}`, { method: "DELETE" }),
-    listDrafts: () => request<EmailDraftOut[]>("/api/v1/drafts"),
-    getDraft: (draftId) => request<EmailDraftOut>(`/api/v1/drafts/${draftId}`),
-    listJobs: () => request<JobOut[]>("/api/v1/jobs"),
-    createJob: (payload) =>
-      request<JobOut>("/api/v1/jobs", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    pauseJob: (jobId) => request<JobOut>(`/api/v1/jobs/${jobId}/pause`, { method: "POST" }),
-    resumeJob: (jobId) => request<JobOut>(`/api/v1/jobs/${jobId}/resume`, { method: "POST" }),
-    cancelJob: (jobId) => request<JobOut>(`/api/v1/jobs/${jobId}/cancel`, { method: "POST" }),
-    triggerJob: (jobId) => request<AutomationRunOut>(`/api/v1/jobs/${jobId}/run`, { method: "POST" }),
-    jobRuns: (jobId) => request<AutomationRunOut[]>(`/api/v1/jobs/${jobId}/runs`),
     listNotifications: () => request<NotificationsPageOut>("/api/v1/notifications"),
     markNotificationRead: (notificationId) =>
       request<NotificationOut>(`/api/v1/notifications/${notificationId}/read`, {
@@ -505,7 +327,6 @@ export function createXpClient(config: XpClientConfig = {}): XpClient {
     handleLightningPublish: (body) => request("/api/v1/handles/lightning", { method: "POST", body: JSON.stringify(body) }),
     handleLightning: (username, network) =>
       request(`/api/v1/handles/${encodeURIComponent(username)}/lightning?network=${network}`),
-    aiStatus: () => request("/api/v1/tasks/ai-status"),
     alertsStatus: (network) => request(`/api/v1/wallet/alerts?network=${network}`),
     alertsSet: (body) => request("/api/v1/wallet/alerts", { method: "PUT", body: JSON.stringify(body) }),
     alertsWatch: (body) => request("/api/v1/wallet/alerts/addresses", { method: "POST", body: JSON.stringify(body) }),

@@ -30,9 +30,9 @@ A Bitcoin and Lightning wallet inside Telegram, and in the browser as an extensi
 
 **Satish for developers** lets any website, app or bot take Bitcoin and Lightning with one API call and a signed webhook. Bitcoin goes straight to the developer's own wallet; Lightning is forwarded to it within seconds. The **Kaduna Kicks** demo shop shows a complete checkout in a normal browser.
 
-### Satish AI: the first app built on Satish payments
+### Satish AI (removed)
 
-To prove the platform, we built an app on it: **Satish AI**, a research assistant people pay for in bitcoin. It does web research with sources, comparisons, reports with charts, and automations, in the user's language. It runs on TK credits paid by Lightning or Bitcoin into the operator's own Satish wallet, exactly as any developer's app would take payment. It is kept completely separate from people's wallets.
+During the Build-A-thon we also built Satish AI, a research assistant paid in bitcoin, as the first app on Satish payments. It was removed afterwards to keep Satish focused on the wallet and payments; the code is in the git history.
 
 ## 4. How it stays trustworthy
 

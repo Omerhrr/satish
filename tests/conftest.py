@@ -13,8 +13,7 @@ os.environ.setdefault("XP_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 os.environ.setdefault("XP_DEV_MODE", "true")
 os.environ.setdefault("XP_ARTIFACT_DIR", "./data/test-artifacts")
 # Rate-limit buckets live on the shared app singleton; disabled by default so
-# one test's requests cannot drain another's budget. test_phase10_ops.py
-# enables the limiter explicitly around its own cases.
+# one test's requests cannot drain another's budget.
 os.environ.setdefault("XP_RATE_LIMIT_ENABLED", "false")
 
 from xp_core.config import get_settings
@@ -58,3 +57,13 @@ async def dev_user(session):
 @pytest.fixture(scope="session")
 def settings():
     return get_settings()
+
+
+@pytest_asyncio.fixture()
+async def client(session, dev_user):
+    """HTTP client for the API, signed in as the dev user."""
+    from app.main import app
+    from httpx import ASGITransport, AsyncClient
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c

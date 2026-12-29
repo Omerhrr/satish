@@ -55,7 +55,7 @@ SHIPPING_SATS = 300
 
 def _secret() -> bytes:
     s = get_settings()
-    seed = s.connections_credential_key or s.telegram_bot_token
+    seed = s.ops_operator_token or s.telegram_bot_token
     if seed:
         return hashlib.sha256(b"satish-demo-shop/" + seed.encode()).digest()
     path = Path(s.artifact_dir) / ".demo_shop_secret"

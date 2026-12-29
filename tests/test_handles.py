@@ -238,7 +238,6 @@ async def test_lightning_status_in_me_and_address_normalised(session, dev_user):
         assert me["lightning_address"] == real and me["lightning_network"] == "regtest"
 
 
-from tests.test_agent_runtime import client  # noqa: E402,F401
 
 
 async def test_current_names_follow_renames(client, session, dev_user):
